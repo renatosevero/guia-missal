@@ -1,0 +1,605 @@
+import { STEPS, PARTS, WHERE, POSTURES, ROLES, BOOK, RIBBONS, SEASONS, COLOR_RULES, PRECEDENCE, FIND_STEPS, GESTURES, MINISTRIES, GLOSSARY, QUIZ } from './data.js';
+import { formatDate, COLORS } from './liturgical.js';
+import { resolveDay, OFFICIAL } from './calendar.js';
+import { fetchLiturgia } from './liturgia.js';
+
+const $main = document.getElementById('main');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Preferências (por aparelho)
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('missal.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('missal.' + k, JSON.stringify(v)); } catch { /* sem armazenamento */ } },
+};
+let role = store.get('role', 'fiel');
+
+const ROMAN = ['I', 'II', 'III', 'IV'];
+const POSTURE_SVG = {
+  pe: '<svg class="posture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="4" r="2"/><path d="M12 7v7M8 10l4-2 4 2M12 14l-3 7M12 14l3 7"/></svg>',
+  sentado: '<svg class="posture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="4" r="2"/><path d="M10 7v7h6v7M7 10l3-1 4 2M5 14h5M5 14v7"/></svg>',
+  joelhos: '<svg class="posture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="4" r="2"/><path d="M11 7v7l-4 1v5M11 14l5 6h3M8 10l3-2 4 2"/></svg>',
+};
+const whereTag = (w) => w ? `<span class="where-tag where-${w}" title="${esc(WHERE[w].label)}">${WHERE[w].short}</span>` : '';
+const colorOf = (c) => COLORS[c] || COLORS.verde;
+
+// ---------- Views ----------
+// Liturgia do dia + fitas (usado no Início e no Calendário)
+function liturgyBlock(r, opts = {}) {
+  const c = colorOf(r.color);
+  const t = r.t;
+  return `
+    <div class="meta ui">
+      <span class="chip"><span class="swatch" style="background:${c.hex}"></span>${c.name}</span>
+      <span class="chip">${esc(r.cel.rank)}</span>
+      <span class="chip">${esc(t.season)}</span>
+      <span class="chip">Domingos: ano ${t.cycle}</span>
+      <span class="chip">Semana: ano ${t.ferial}</span>
+    </div>
+    ${r.cel.kind === 'saint' ? `<p class="note">${esc(t.title)}</p>` : ''}
+    ${t.note ? `<p class="note">${esc(t.note)}</p>` : ''}
+    ${r.notes.map((n) => `<p class="note rubric">${esc(n)}</p>`).join('')}`;
+}
+function ribbonsBlock(r, opts = {}) {
+  return `
+    <section class="today" aria-labelledby="${opts.id || 'fitas-hoje'}">
+      <h2 id="${opts.id || 'fitas-hoje'}">${opts.id ? 'Fitas do dia' : 'Fitas de hoje'}</h2>
+      <p class="muted ui" style="margin-top:4px">Páginas do Missal Romano das Edições CNBB (3ª edição típica), tiradas do índice do livro. Se o seu exemplar for diferente, toque no número e corrija: o app guarda a sua correção neste aparelho.</p>
+      <ol class="today-list">
+        ${r.ribbons.map((b) => `
+          <li>
+            <span class="rb" aria-hidden="true"></span>
+            <div>
+              <h3>${esc(b.label)}</h3>
+              <p class="where">${esc(b.where)}</p>
+              <p>${esc(b.detail)}</p>
+            </div>
+            <label class="pg ui"><span>pág.</span><input inputmode="numeric" maxlength="5" data-page="${esc(b.page)}" value="${esc(store.get('pg.' + b.page, '') || (b.pg ? b.pg.value : ''))}" aria-label="Página do Missal: ${esc(b.label)}"></label>
+            ${b.pg && b.pg.note && !store.get('pg.' + b.page, '') ? `<p class="pg-note ui">${esc(b.pg.note)}</p>` : ''}
+          </li>`).join('')}
+      </ol>
+      <div class="readings">
+        <h3>Leituras</h3>
+        <p class="where">${esc(r.readings.book)}</p>
+        ${r.readings.refs ? `<dl>${r.readings.refs.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+        ${r.readings.note ? `<p class="muted" style="font-size:1rem;margin-top:6px">${esc(r.readings.note)}</p>` : ''}
+      </div>
+      <p class="muted ui" style="font-size:.9rem;margin-top:12px">Calculado pelo calendário romano e pelo próprio do Brasil. Memórias facultativas e celebrações da sua diocese não aparecem: confira no Diretório da Liturgia da CNBB.</p>
+    </section>`;
+}
+
+function viewHome() {
+  const r = resolveDay();
+  return `
+  <section class="hero" aria-labelledby="hoje">
+    <div class="ribbon" aria-hidden="true"></div>
+    <p class="date">${esc(formatDate(r.date))}</p>
+    <h1 id="hoje">${esc(r.cel.name)}</h1>
+    ${liturgyBlock(r)}
+  </section>
+  ${ribbonsBlock(r)}
+  <div class="hero-actions">
+    <a class="btn" href="#/missa/entrada?acompanhar=1">Acompanhar a Missa passo a passo</a>
+    <a class="btn ghost" href="#/calendario">Consultar outra data</a>
+  </div>
+
+  <section class="section stack">
+    <h2>Como ler o Missal</h2>
+    <div class="inks">
+      <div class="say"><b>Orações</b><p>Impressas em preto: são as palavras que se dizem em voz alta.</p></div>
+      <div class="do"><b>Rubricas</b><p>Impressas em vermelho: indicam o que se faz, como gestos, escolhas e avisos.</p></div>
+    </div>
+    <p class="muted" style="font-size:1rem">Este guia segue a mesma convenção: em cada parte da Missa, as orações aparecem no texto normal e as rubricas, em vermelho.</p>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>Como você participa?</h2></div>
+    <div class="roles" role="group" aria-label="Escolha sua função">
+      ${ROLES.map((r) => `<button class="role-btn" data-role="${r.id}" aria-pressed="${r.id === role}">${r.name}</button>`).join('')}
+    </div>
+    <p class="muted ui" style="margin-top:10px" id="role-desc">${esc(ROLES.find((r) => r.id === role).desc)} Em cada parte da Missa você verá o que cabe a você.</p>
+  </section>
+
+  <section class="section">
+    <h2>Aprenda</h2>
+    <ul class="links" style="margin-top:12px">
+      ${[
+        ['#/missa', 'As partes da Missa', 'Os 29 momentos da celebração, em ordem, com a postura e onde encontrar cada texto.'],
+        ['#/livro', 'Como o Missal é organizado', 'As seções do livro, as fitas e o roteiro para preparar o Missal.'],
+        ['#/calendario', 'Ano litúrgico e cores', 'Tempos, cores, graus das celebrações e o dia litúrgico de qualquer data.'],
+        ['#/gestos', 'Gestos, posturas e silêncio', 'Quando ficar de pé, sentado ou de joelhos, segundo a IGMR 42–45.'],
+        ['#/funcoes', 'Funções na Missa', 'Diácono, acólito, leitor, concelebração.'],
+        ['#/teste', 'Teste o que aprendeu', '10 perguntas rápidas.'],
+      ].map(([h, t, d]) => `<li><a href="${h}"><h3>${t}</h3><p>${d}</p><span class="go" aria-hidden="true">›</span></a></li>`).join('')}
+    </ul>
+  </section>
+  <p class="foot">Explicações baseadas na Instrução Geral sobre o Missal Romano (3ª edição típica, tradução da CNBB). Os números “IGMR 00” indicam os parágrafos da Instrução. Este guia não substitui o Missal nem as orientações da sua paróquia.</p>`;
+}
+
+function viewMissa() {
+  let n = 0;
+  return `
+  <h1>As partes da Missa</h1>
+  <p class="lede" style="margin-top:12px">A Missa tem duas partes principais, a Liturgia da Palavra e a Liturgia Eucarística, que formam um só ato de culto. Ritos de abertura e de conclusão as envolvem (IGMR 28).</p>
+  <div class="legend">
+    <span>${POSTURE_SVG.pe} De pé</span><span>${POSTURE_SVG.sentado} Sentado</span><span>${POSTURE_SVG.joelhos} De joelhos</span>
+  </div>
+  <div class="legend">
+    ${Object.entries(WHERE).map(([k, w]) => `<span>${whereTag(k)} ${esc(w.hint)}</span>`).join('')}
+  </div>
+  <p style="margin-top:20px"><a class="btn" href="#/missa/entrada?acompanhar=1">Acompanhar passo a passo</a></p>
+  ${PARTS.map((p, i) => `
+    <section class="part" aria-labelledby="p-${p.id}">
+      <div class="part-head"><span class="roman" aria-hidden="true">${ROMAN[i]}</span><h2 id="p-${p.id}">${p.name}</h2><p>${esc(p.purpose)} <span class="ref">IGMR ${p.igmr}</span></p></div>
+      <ol class="timeline">
+        ${STEPS.filter((s) => s.part === p.id).map((s) => { n++; return `
+          <li><a href="#/missa/${s.id}">
+            <span class="n">${n}</span>
+            <span class="t">${esc(s.name)}</span>
+            <span class="tags">${whereTag(s.where)}<span title="${POSTURES[s.posture]}">${POSTURE_SVG[s.posture]}</span></span>
+          </a></li>`; }).join('')}
+      </ol>
+    </section>`).join('')}`;
+}
+
+function viewStep(id, follow) {
+  const i = STEPS.findIndex((s) => s.id === id);
+  if (i < 0) return viewNotFound();
+  const s = STEPS[i];
+  const partIdx = PARTS.findIndex((p) => p.id === s.part);
+  const prev = STEPS[i - 1], next = STEPS[i + 1];
+  const q = follow ? '?acompanhar=1' : '';
+  const partSteps = (pid) => STEPS.filter((x) => x.part === pid);
+  const progress = PARTS.map((p, pi) => {
+    const list = partSteps(p.id);
+    let pct = pi < partIdx ? 100 : pi > partIdx ? 0 : ((list.indexOf(s) + 1) / list.length) * 100;
+    return `<div title="${p.name}"><i style="width:${pct}%"></i></div>`;
+  }).join('');
+  const roleText = s.roles[role];
+  return `
+  <article class="step">
+    ${follow ? '' : '<a class="back" href="#/missa">‹ Todas as partes</a>'}
+    <div class="progress" aria-hidden="true">${progress}</div>
+    <div class="step-top"><span>${ROMAN[partIdx]}. ${PARTS[partIdx].name}</span><span>${i + 1} de ${STEPS.length}</span></div>
+    <h1>${esc(s.name)}</h1>
+    <div class="facts ui">
+      <div>${POSTURE_SVG[s.posture]}<span><small>Postura do povo</small><strong>${POSTURES[s.posture]}</strong></span></div>
+      <div><span><small>Onde está o texto</small><strong>${s.where ? WHERE[s.where].label : 'Sem texto a ler'}</strong></span></div>
+      <div class="wide"><span><small>No livro</small><strong style="font-weight:500">${esc(s.missal)}</strong></span></div>
+    </div>
+    <p class="what">${esc(s.what)} <span class="ref">IGMR ${s.igmr}</span></p>
+    ${s.say.length ? `<p class="block-label">O que se diz</p><ul class="say-list">${s.say.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${s.do.length ? `<p class="block-label rubric">O que se faz</p><ul class="do-list">${s.do.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${role !== 'fiel' ? `<div class="role-note"><strong>Para o ${esc(ROLES.find((r) => r.id === role).name.toLowerCase())}</strong>${roleText ? esc(roleText) : '<span class="muted">Nesta parte não há tarefa específica para você: participe com a assembleia.</span>'}</div>` : ''}
+    ${s.src === 'foto' ? '<p class="src-photo">Este trecho está nas páginas da IGMR que você fotografou.</p>' : ''}
+    <nav class="pager ui" aria-label="Navegar entre as partes">
+      ${prev ? `<a class="btn ghost" href="#/missa/${prev.id}${q}" aria-label="Anterior: ${esc(prev.name)}">‹ Anterior</a>` : '<button class="btn ghost" disabled>‹ Anterior</button>'}
+      ${next ? `<a class="btn" href="#/missa/${next.id}${q}" aria-label="Próximo: ${esc(next.name)}">Próximo ›</a>` : '<a class="btn" href="#/missa">Concluir</a>'}
+    </nav>
+  </article>`;
+}
+
+function viewLivro(sub) {
+  const sel = BOOK.find((b) => b.id === sub) || BOOK.find((b) => b.id === 'ordinario');
+  return `
+  <h1>Como o Missal é organizado</h1>
+  <p class="lede" style="margin-top:12px">O Missal reúne as orações que o sacerdote diz na Missa. Ele não tem as leituras: essas ficam no Lecionário. Toque numa seção do livro para ver o que ela contém.</p>
+  <div class="book-wrap">
+    <div class="book" role="group" aria-label="Seções do Missal, da primeira à última página">
+      ${BOOK.map((b) => `<button style="flex:${b.thick};background:${b.color}" data-book="${b.id}" aria-pressed="${b.id === sel.id}" aria-label="${esc(b.name)}"><span>${SPINE[b.id] || ''}</span></button>`).join('')}
+    </div>
+    <p class="book-caption">Da primeira à última página. A largura sugere o volume de cada parte.</p>
+    <div class="book-detail" id="book-detail" aria-live="polite">${bookDetail(sel)}</div>
+  </div>
+
+  <section class="section" id="fitas">
+    <h2>As fitas: prepare o Missal antes da Missa</h2>
+    <p style="margin-top:8px" class="muted">No Missal atual todas as fitas são vermelhas. O que distingue uma da outra é a página onde você a coloca. Uma ordem que ajuda: da frente para o fundo do livro, uma fita para cada texto que será usado. Combine antes com o sacerdote o prefácio, a Oração Eucarística e a bênção.</p>
+    <ul class="ribbons" style="list-style:none;padding:0">
+      ${RIBBONS.map((r) => `<li><span class="rb"></span><div><h3>${r.name}</h3><p class="ui" style="color:var(--ink-2)">${r.place}</p><p>${r.why}</p></div></li>`).join('')}
+    </ul>
+  </section>
+
+  <section class="section" id="achar">
+    <h2>Como achar a Missa do dia</h2>
+    <ol class="steps">${FIND_STEPS.map((s) => `<li><div><h3>${s.title}</h3><p>${s.text}</p></div></li>`).join('')}</ol>
+    <p style="margin-top:16px"><a class="btn ghost" href="#/calendario">Ver o dia litúrgico de uma data</a></p>
+  </section>
+
+  <section class="section">
+    <h2>Lendo um formulário</h2>
+    <p style="margin-top:8px" class="muted">Cada Missa do Próprio é um “formulário”. A ordem dos textos acompanha a celebração:</p>
+    <ol class="steps">
+      <li><div><h3>Antífona de entrada</h3><p>Usada se não houver canto de entrada.</p></div></li>
+      <li><div><h3>Coleta</h3><p>A oração do dia, depois do “Oremos”. Antes dela, uma rubrica pode dizer se há Glória.</p></div></li>
+      <li><div><h3>Oração sobre as oferendas</h3><p>Depois do “Orai, irmãos e irmãs”.</p></div></li>
+      <li><div><h3>Prefácio</h3><p>Só aparece quando é próprio ou indicado; senão, usa-se o do tempo.</p></div></li>
+      <li><div><h3>Antífona de comunhão</h3><p>Usada se não houver canto de comunhão.</p></div></li>
+      <li><div><h3>Oração depois da comunhão</h3><p>Encerra a Liturgia Eucarística.</p></div></li>
+    </ol>
+  </section>`;
+}
+const SPINE = { tempo: 'Próprio do Tempo', ordinario: 'Ordinário', santos: 'Próprio dos Santos', comuns: 'Comuns', rituais: 'Rituais', necessidades: 'Necessid.' };
+function bookDetail(b) {
+  return `<h3>${esc(b.name)}</h3>
+    <dl>
+      <div><dt>O que contém</dt><dd>${esc(b.what)}</dd></div>
+      <div><dt>Quando se usa</dt><dd>${esc(b.when)}</dd></div>
+      ${b.tip ? `<div><dt class="rubric">Dica</dt><dd>${esc(b.tip)}</dd></div>` : ''}
+    </dl>`;
+}
+
+function viewCalendario() {
+  const today = resolveDay();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `
+  <h1>Ano litúrgico e cores</h1>
+  <p class="lede" style="margin-top:12px">O ano da Igreja começa no 1º domingo do Advento. Cada tempo tem sua cor, e o Missal segue essa ordem no Próprio do Tempo.</p>
+
+  <section class="section">
+    <h2>Consulta do dia</h2>
+    <p class="muted" style="margin-top:6px">Escolha uma data para ver a celebração, a cor, o que marcar no Missal e as leituras.</p>
+    <form class="date-form" id="date-form">
+      <label for="dt">Data</label>
+      <input type="date" id="dt" value="${iso(today.date)}">
+    </form>
+    <div id="day-out">${dayCard(today)}</div>
+  </section>
+
+  <section class="section">
+    <h2>Diretório da Liturgia oficial</h2>
+    <p style="margin-top:6px">A consulta acima aplica as regras do calendário. A palavra final é do <strong>Diretório da Liturgia e da Organização da Igreja no Brasil</strong>, publicado todo ano pela CNBB. Ele traz também as memórias facultativas, as celebrações da sua diocese e as orientações pastorais.</p>
+    <ul class="links" style="margin-top:12px">
+      ${OFFICIAL.map((o) => `<li><a href="${o.url}" target="_blank" rel="noopener"><h3>${o.name}</h3><p>${o.what}</p><span class="go" aria-hidden="true">↗</span></a></li>`).join('')}
+    </ul>
+  </section>
+
+  <section class="section">
+    <h2>Os tempos</h2>
+    <div class="year" aria-hidden="true">
+      ${[['roxo', 4], ['branco', 3], ['verde', 8], ['roxo', 6], ['branco', 7], ['verde', 24]].map(([c, w]) => `<i style="flex:${w};background:${colorOf(c).hex}"></i>`).join('')}
+    </div>
+    <p class="book-caption">Proporção aproximada das semanas, do Advento a Cristo Rei.</p>
+    <ul class="season-list">
+      ${SEASONS.map((s) => `<li class="${s.name.startsWith(today.t.season) ? 'now' : ''}"><span class="swatch" style="background:${colorOf(s.color).hex}"></span><div><h3>${s.name}</h3><p class="muted ui">${s.span}</p><p>${s.note}</p></div></li>`).join('')}
+    </ul>
+  </section>
+
+  <section class="section">
+    <h2>Cores litúrgicas</h2>
+    <ul class="season-list">
+      ${COLOR_RULES.map((r) => `<li><span class="swatch" style="background:${colorOf(r.color).hex}"></span><div><h3>${colorOf(r.color).name}</h3><p>${r.when} <span class="ref">IGMR ${r.igmr}</span></p></div></li>`).join('')}
+    </ul>
+    <p class="muted" style="font-size:1rem;margin-top:12px">Em dias mais solenes podem-se usar vestes mais nobres, mesmo que não sejam da cor do dia (IGMR 346g).</p>
+  </section>
+
+  <section class="section">
+    <h2>Qual celebração vence?</h2>
+    <p class="muted" style="margin-top:6px">Quando dois eventos caem no mesmo dia, vale o de grau mais alto. Do maior para o menor:</p>
+    <table class="table">
+      <thead><tr><th>Grau</th><th>Exemplos</th><th>No Missal</th></tr></thead>
+      <tbody>${PRECEDENCE.map((p) => `<tr><td>${p.rank}</td><td>${p.example}</td><td>${p.missal}</td></tr>`).join('')}</tbody>
+    </table>
+    <p class="muted" style="font-size:1rem;margin-top:12px">Resumo simplificado da tabela das Normas Universais sobre o Ano Litúrgico (n. 59). Na prática, o Diretório Litúrgico já resolve cada dia.</p>
+  </section>`;
+}
+function dayCard(r) {
+  return `<div class="day-card" style="--c:${colorOf(r.color).hex}">
+    <p class="ui muted">${esc(formatDate(r.date))}</p>
+    <h3 style="font-size:1.4rem;margin-top:4px">${esc(r.cel.name)}</h3>
+    ${liturgyBlock(r)}
+  </div>
+  ${ribbonsBlock(r, { id: 'fitas-data' })}`;
+}
+
+function viewGestos() {
+  return `
+  <a class="back" href="#/mais">‹ Mais</a>
+  <h1>Gestos, posturas e silêncio</h1>
+  <p class="lede" style="margin-top:12px">A posição comum do corpo é sinal da unidade da comunidade: exprime e estimula o que cada um pensa e sente (IGMR 42).</p>
+  <div class="cards">${GESTURES.map((g) => `<article><h3>${g.name} <span class="ref">IGMR ${g.igmr}</span></h3><p>${g.text}</p></article>`).join('')}</div>
+  <section class="section">
+    <h2>O canto</h2>
+    <p style="margin-top:8px">O canto é sinal de alegria do coração. Dê-se preferência às partes mais importantes, sobretudo aos diálogos entre sacerdote e povo. O canto gregoriano tem o primeiro lugar, sem excluir outros gêneros de música sacra (IGMR 39–41).</p>
+  </section>`;
+}
+
+function viewFuncoes() {
+  return `
+  <a class="back" href="#/mais">‹ Mais</a>
+  <h1>Funções na Missa</h1>
+  <p class="lede" style="margin-top:12px">Cada um faz tudo e só aquilo que lhe compete (IGMR 91). Toque numa função para ver o resumo.</p>
+  <div style="margin-top:16px">
+    ${MINISTRIES.map((m) => `<details class="min" ${m.id === role ? 'open' : ''}><summary><h3>${m.name}</h3><span class="ref">IGMR ${m.igmr}</span></summary><ul>${m.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}
+  </div>
+  <p class="src-photo">Esses números estão nas páginas 54–67 que você fotografou.</p>`;
+}
+
+function viewMais() {
+  return `
+  <h1>Mais</h1>
+  <ul class="links" style="margin-top:20px">
+    ${[
+      ['#/calendario', 'Calendário e consulta do dia', 'Celebração, cor e fitas de qualquer data; tempos e cores litúrgicas'],
+      ['#/gestos', 'Gestos, posturas e silêncio', 'IGMR 39–45'],
+      ['#/funcoes', 'Funções na Missa', 'Diácono, acólito, leitor, concelebração'],
+      ['#/glossario', 'Glossário', `${GLOSSARY.length} termos da liturgia`],
+      ['#/teste', 'Teste', '10 perguntas'],
+    ].map(([h, t, d]) => `<li><a href="${h}"><h3>${t}</h3><p>${d}</p><span class="go" aria-hidden="true">›</span></a></li>`).join('')}
+  </ul>
+  <section class="section">
+    <h2>Aparência</h2>
+    <p class="muted" style="margin-top:6px">Automático segue a configuração do seu aparelho.</p>
+    <div class="seg ui" role="group" aria-label="Tema">
+      <button data-theme-opt="auto" aria-pressed="false">Automático</button>
+      <button data-theme-opt="light" aria-pressed="false">Claro</button>
+      <button data-theme-opt="dark" aria-pressed="false">Escuro</button>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Fontes</h2>
+    <p style="margin-top:8px;font-size:1rem" class="muted">Instrução Geral sobre o Missal Romano, 3ª edição típica (2002, revista em 2008), tradução da CNBB. Missal Romano, tradução brasileira da 3ª edição típica, de uso obrigatório no Brasil desde o 1º domingo do Advento de 2023. Normas Universais sobre o Ano Litúrgico e o Calendário.</p>
+  </section>`;
+}
+
+function viewGlossario() {
+  return `
+  <a class="back" href="#/mais">‹ Mais</a>
+  <h1>Glossário</h1>
+  <input class="search" id="gq" type="search" placeholder="Buscar um termo (ex.: corporal)" aria-label="Buscar no glossário" autocomplete="off">
+  <dl class="gloss" id="gl">${glossList('')}</dl>`;
+}
+function glossList(q) {
+  const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const items = GLOSSARY.filter(([t, d]) => norm(t + ' ' + d).includes(norm(q)));
+  if (!items.length) return `<p class="empty">Nenhum termo com “${esc(q)}”. Tente outra palavra ou apague a busca.</p>`;
+  return items.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('');
+}
+
+let quiz = { i: 0, score: 0, answered: false };
+function viewTeste() {
+  if (quiz.i >= QUIZ.length) {
+    return `<a class="back" href="#/mais">‹ Mais</a><h1>Resultado</h1>
+      <p class="score" style="margin-top:20px">${quiz.score}/${QUIZ.length}</p>
+      <p style="margin-top:12px">${quiz.score >= 8 ? 'Você já sabe se orientar no Missal.' : 'Reveja as partes da Missa e a organização do livro e tente de novo.'}</p>
+      <p style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-quiz="restart">Refazer o teste</button><a class="btn ghost" href="#/missa">Rever as partes da Missa</a></p>`;
+  }
+  const item = QUIZ[quiz.i];
+  return `<a class="back" href="#/mais">‹ Mais</a>
+    <p class="ui muted">Pergunta ${quiz.i + 1} de ${QUIZ.length}</p>
+    <p class="quiz-q">${esc(item.q)}</p>
+    <div class="options">${item.a.map((a, k) => `<button class="option" data-opt="${k}">${esc(a)}</button>`).join('')}</div>
+    <div id="fb" aria-live="polite"></div>`;
+}
+
+function viewNotFound() {
+  return `<h1>Página não encontrada</h1><p style="margin-top:12px">Este endereço não existe no guia.</p><p style="margin-top:16px"><a class="btn" href="#/">Voltar ao início</a></p>`;
+}
+
+
+// ---------- Liturgia Diária ----------
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseIso = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+const shiftDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const COR = { roxo: 'roxo', branco: 'branco', verde: 'verde', vermelho: 'vermelho', rosa: 'rosa', preto: 'preto' };
+
+// Números de versículo colados ao texto viram sobrescritos
+function verses(t) {
+  return esc(t || '').replace(/(^|[\s“"″'‘(—–-])(\d{1,3})(?=[^\d\s,.;:)%ºª])/g, '$1<sup class="vs">$2</sup>');
+}
+function paragraphs(t) {
+  return String(t || '').split(/\n+/).filter(Boolean).map((p) => `<p>${verses(p.trim())}</p>`).join('');
+}
+function psalm(s) {
+  const strophes = String(s.texto || '').split(/\s*(?=–\s)/).map((x) => x.replace(/^–\s*/, '').trim()).filter(Boolean);
+  return `<p class="refrao"><span class="rubric ui">℟.</span> ${esc(s.refrao || '')}</p>
+    ${strophes.map((x) => `<p class="strofe">${verses(x)}</p>`).join('')}`;
+}
+function readingBlock(label, list, kind) {
+  if (!list || !list.length) return '';
+  const one = (r, i) => `
+    <div class="lit-reading">
+      ${list.length > 1 ? `<p class="ui muted lit-opt">${i === 0 ? 'Opção 1' : 'Ou (opção ' + (i + 1) + ')'}</p>` : ''}
+      <p class="lit-ref ui">${esc(r.referencia || '')}</p>
+      ${r.titulo ? `<p class="lit-title">${esc(r.titulo)}</p>` : ''}
+      <div class="lit-text">${kind === 'salmo' ? psalm(r) : paragraphs(r.texto)}</div>
+      ${kind === 'leitura' ? '<p class="lit-resp"><span class="rubric ui">Ao final:</span> Palavra do Senhor. — Graças a Deus.</p>' : ''}
+      ${kind === 'evangelho' ? '<p class="lit-resp"><span class="rubric ui">Ao final:</span> Palavra da Salvação. — Glória a vós, Senhor.</p>' : ''}
+    </div>`;
+  return `<section class="lit-sec" id="lit-${kind}-${label.replace(/\W+/g, '')}"><h2>${label}</h2>${list.map(one).join('<hr class="lit-or">')}</section>`;
+}
+function prayerBlock(label, text, where) {
+  if (!text) return '';
+  return `<section class="lit-sec"><h2>${label}</h2>${where ? `<p class="lit-ref ui">${where}</p>` : ''}<div class="lit-text">${paragraphs(text)}</div></section>`;
+}
+
+function viewLiturgia(dateStr) {
+  const date = parseIso(dateStr) || new Date();
+  const today = isoDate(new Date()) === isoDate(date);
+  const size = store.get('litSize', 1);
+  setTimeout(() => loadLiturgia(date), 0);
+  return `
+  <div class="lit" style="--lit-scale:${size}">
+    <nav class="lit-nav ui" aria-label="Escolher o dia">
+      <a class="btn ghost lit-arrow" href="#/liturgia/${isoDate(shiftDays(date, -1))}" aria-label="Dia anterior">‹</a>
+      <label class="lit-date"><span class="sr">Data</span><input type="date" id="lit-dt" value="${isoDate(date)}"></label>
+      <a class="btn ghost lit-arrow" href="#/liturgia/${isoDate(shiftDays(date, 1))}" aria-label="Dia seguinte">›</a>
+      ${today ? '' : '<a class="btn ghost" href="#/liturgia">Hoje</a>'}
+    </nav>
+    <p class="date">${esc(formatDate(date))}</p>
+    <div id="lit-body" aria-live="polite"><p class="empty">Carregando a liturgia do dia…</p></div>
+  </div>`;
+}
+
+async function loadLiturgia(date) {
+  const body = document.getElementById('lit-body');
+  if (!body) return;
+  const r = resolveDay(date);
+  try {
+    const d = await fetchLiturgia(date);
+    if (!document.getElementById('lit-body') || document.getElementById('lit-dt').value !== isoDate(date)) return;
+    const corKey = COR[(d.cor || '').toLowerCase()] || r.color;
+    const c = colorOf(corKey);
+    const L = d.leituras || {};
+    const O = d.oracoes || {};
+    const A = d.antifonas || {};
+    const jump = [
+      L.primeiraLeitura && L.primeiraLeitura.length && ['1ª leitura', 'lit-leitura-1leitura'],
+      L.salmo && L.salmo.length && ['Salmo', 'lit-salmo-Salmoresponsorial'],
+      L.segundaLeitura && L.segundaLeitura.length && ['2ª leitura', 'lit-leitura-2leitura'],
+      L.evangelho && L.evangelho.length && ['Evangelho', 'lit-evangelho-Evangelho'],
+    ].filter(Boolean);
+    body.innerHTML = `
+      <h1 class="lit-h1">${esc(d.liturgia)}</h1>
+      <div class="meta ui">
+        <span class="chip"><span class="swatch" style="background:${c.hex}"></span>${esc(d.cor || c.name)}</span>
+        <span class="chip">${esc(r.t.season)}</span>
+        <span class="chip">${r.t.isSunday ? 'Domingos: ano ' + r.t.cycle : 'Semana: ano ' + r.t.ferial}</span>
+      </div>
+      <div class="lit-tools ui">
+        <div class="jump">${jump.map(([l, id]) => `<a href="#${id}" data-jump="${id}">${l}</a>`).join('')}</div>
+        <div class="seg" role="group" aria-label="Tamanho do texto">
+          <button data-lit-size="-1" aria-label="Diminuir o texto">A−</button>
+          <button data-lit-size="1" aria-label="Aumentar o texto">A+</button>
+        </div>
+      </div>
+      ${A.entrada ? prayerBlock('Antífona de entrada', A.entrada) : ''}
+      ${prayerBlock('Oração do dia (coleta)', O.coleta)}
+      ${readingBlock('1ª leitura', L.primeiraLeitura, 'leitura')}
+      ${readingBlock('Salmo responsorial', L.salmo, 'salmo')}
+      ${readingBlock('2ª leitura', L.segundaLeitura, 'leitura')}
+      ${readingBlock('Evangelho', L.evangelho, 'evangelho')}
+      ${prayerBlock('Oração sobre as oferendas', O.oferendas)}
+      ${A.comunhao ? prayerBlock('Antífona da comunhão', A.comunhao) : ''}
+      ${prayerBlock('Oração depois da comunhão', O.comunhao)}
+      <details class="min lit-fitas"><summary><h3>Fitas e páginas do Missal para este dia</h3></summary>${ribbonsBlock(r, { id: 'fitas-lit' })}</details>
+      <p class="foot">Textos carregados de uma fonte comunitária não oficial (liturgia.up.railway.app), que reproduz a liturgia diária publicada no Brasil. Em caso de dúvida, confira na <a href="https://www.cnbb.org.br/liturgia-diaria/" target="_blank" rel="noopener">Liturgia Diária da CNBB</a> e no Diretório da Liturgia.</p>`;
+  } catch (e) {
+    if (!document.getElementById('lit-body')) return;
+    body.innerHTML = `
+      <h1 class="lit-h1">${esc(r.cel.name)}</h1>
+      <p class="empty" style="color:var(--ink)">Não foi possível carregar os textos deste dia. Verifique a conexão com a internet e tente de novo. Se continuar, a fonte dos textos pode estar fora do ar.</p>
+      <p style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-lit-retry>Tentar de novo</button><a class="btn ghost" href="https://www.cnbb.org.br/liturgia-diaria/" target="_blank" rel="noopener">Abrir na CNBB</a></p>
+      ${r.readings.refs ? `<section class="lit-sec"><h2>Leituras do dia</h2><dl class="readings">${r.readings.refs.map(([k, v]) => `<dt class="ui muted">${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></section>` : ''}`;
+  }
+}
+
+// ---------- Tema ----------
+const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
+function themePref() { return store.get('theme', 'auto'); }
+function isDark() { const p = themePref(); return p === 'dark' || (p === 'auto' && darkMQ.matches); }
+function applyTheme(pref) {
+  store.set('theme', pref);
+  if (pref === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = pref;
+  syncThemeUI();
+}
+function syncThemeUI() {
+  const btn = document.getElementById('theme-btn'), dark = isDark();
+  btn.classList.toggle('is-dark', dark);
+  btn.setAttribute('aria-label', dark ? 'Mudar para o modo claro' : 'Mudar para o modo escuro');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1A1816' : '#A8232B');
+  document.querySelectorAll('[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.themeOpt === themePref()));
+}
+document.getElementById('theme-btn').addEventListener('click', () => applyTheme(isDark() ? 'light' : 'dark'));
+darkMQ.addEventListener('change', syncThemeUI);
+
+// ---------- Router ----------
+function route() {
+  const [path, query] = location.hash.replace(/^#/, '').split('?');
+  const parts = (path || '/').split('/').filter(Boolean);
+  const follow = /acompanhar=1/.test(query || '');
+  let html, nav = parts[0] || 'inicio';
+  switch (parts[0]) {
+    case undefined: html = viewHome(); break;
+    case 'missa': html = parts[1] ? viewStep(parts[1], follow) : viewMissa(); break;
+    case 'livro': html = viewLivro(parts[1]); break;
+    case 'calendario': html = viewCalendario(); break;
+    case 'liturgia': html = viewLiturgia(parts[1]); break;
+    case 'gestos': html = viewGestos(); nav = 'mais'; break;
+    case 'funcoes': html = viewFuncoes(); nav = 'mais'; break;
+    case 'glossario': html = viewGlossario(); nav = 'mais'; break;
+    case 'teste': html = viewTeste(); nav = 'mais'; break;
+    case 'mais': html = viewMais(); break;
+    default: html = viewNotFound();
+  }
+  $main.innerHTML = html;
+  document.querySelectorAll('[data-nav]').forEach((a) => { if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const h1 = $main.querySelector('h1');
+  document.title = (h1 && parts[0] ? h1.textContent + ' · ' : '') + 'Guia do Missal Romano';
+  // Âncoras dentro do Livro (#/livro/achar, #/livro/fitas)
+  const anchor = parts[0] === 'livro' && parts[1] && document.getElementById(parts[1]);
+  if (anchor) anchor.scrollIntoView(); else window.scrollTo(0, 0);
+  if (parts[0]) $main.focus({ preventScroll: true });
+}
+
+// ---------- Interações ----------
+$main.addEventListener('click', (e) => {
+  const ls = e.target.closest('[data-lit-size]');
+  if (ls) { const v = Math.min(1.5, Math.max(0.85, +(store.get('litSize', 1) + 0.15 * +ls.dataset.litSize).toFixed(2))); store.set('litSize', v); document.querySelector('.lit').style.setProperty('--lit-scale', v); return; }
+  if (e.target.closest('[data-lit-retry]')) { const v = document.getElementById('lit-dt').value; loadLiturgia(parseIso(v)); return; }
+  const jp = e.target.closest('[data-jump]');
+  if (jp) { e.preventDefault(); const el = document.getElementById(jp.dataset.jump); if (el) el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
+  const th = e.target.closest('[data-theme-opt]');
+  if (th) { applyTheme(th.dataset.themeOpt); return; }
+  const r = e.target.closest('[data-role]');
+  if (r) {
+    role = r.dataset.role; store.set('role', role);
+    document.querySelectorAll('[data-role]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.role === role));
+    document.getElementById('role-desc').textContent = ROLES.find((x) => x.id === role).desc + ' Em cada parte da Missa você verá o que cabe a você.';
+    return;
+  }
+  const b = e.target.closest('[data-book]');
+  if (b) {
+    document.querySelectorAll('[data-book]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    document.getElementById('book-detail').innerHTML = bookDetail(BOOK.find((x) => x.id === b.dataset.book));
+    return;
+  }
+  const o = e.target.closest('[data-opt]');
+  if (o && !quiz.answered) {
+    quiz.answered = true;
+    const item = QUIZ[quiz.i], k = +o.dataset.opt, ok = k === item.c;
+    if (ok) quiz.score++;
+    document.querySelectorAll('[data-opt]').forEach((x) => { x.disabled = true; if (+x.dataset.opt === item.c) x.classList.add('right'); });
+    if (!ok) o.classList.add('wrong');
+    document.getElementById('fb').innerHTML = `<div class="feedback"><strong class="ui">${ok ? 'Certo.' : 'Não é essa.'}</strong> ${esc(item.why)}</div><p style="margin-top:14px"><button class="btn" data-quiz="next">${quiz.i + 1 < QUIZ.length ? 'Próxima pergunta' : 'Ver resultado'}</button></p>`;
+    document.querySelector('[data-quiz="next"]').focus();
+    return;
+  }
+  const qz = e.target.closest('[data-quiz]');
+  if (qz) {
+    if (qz.dataset.quiz === 'restart') quiz = { i: 0, score: 0, answered: false };
+    else { quiz.i++; quiz.answered = false; }
+    $main.innerHTML = viewTeste();
+  }
+});
+$main.addEventListener('input', (e) => {
+  if (e.target.id === 'lit-dt' && e.target.value) { location.hash = '#/liturgia/' + e.target.value; return; }
+  if (e.target.dataset.page) { const k = e.target.dataset.page, v = e.target.value.replace(/\D/g, ''); e.target.value = v; store.set('pg.' + k, v); document.querySelectorAll(`[data-page="${CSS.escape(k)}"]`).forEach((x) => { if (x !== e.target) x.value = v; }); return; }
+  if (e.target.id === 'gq') document.getElementById('gl').innerHTML = glossList(e.target.value.trim());
+  if (e.target.id === 'dt' && e.target.value) {
+    const [y, m, d] = e.target.value.split('-').map(Number);
+    document.getElementById('day-out').innerHTML = dayCard(resolveDay(new Date(y, m - 1, d)));
+  }
+});
+// Setas do teclado no modo passo a passo
+document.addEventListener('keydown', (e) => {
+  if (!location.hash.startsWith('#/missa/') || e.target.matches('input, textarea')) return;
+  const pager = $main.querySelector('.pager');
+  if (!pager) return;
+  const links = pager.querySelectorAll('a');
+  if (e.key === 'ArrowRight') { const n = [...links].find((a) => /Próximo|Concluir/.test(a.textContent)); if (n) location.hash = n.getAttribute('href'); }
+  if (e.key === 'ArrowLeft') { const p = [...links].find((a) => /Anterior/.test(a.textContent)); if (p) location.hash = p.getAttribute('href'); }
+});
+// Deslizar no celular
+let tx = null;
+$main.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; }, { passive: true });
+$main.addEventListener('touchend', (e) => {
+  if (tx === null || !location.hash.startsWith('#/missa/')) return;
+  const dx = e.changedTouches[0].clientX - tx; tx = null;
+  if (Math.abs(dx) < 70) return;
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: dx < 0 ? 'ArrowRight' : 'ArrowLeft' }));
+});
+
+window.addEventListener('hashchange', () => { route(); syncThemeUI(); });
+route();
+syncThemeUI();

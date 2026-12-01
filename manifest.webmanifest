@@ -1,0 +1,10 @@
+{
+  "name": "Guia do Missal Romano",
+  "short_name": "Missal",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFFEFB",
+  "theme_color": "#A8232B",
+  "lang": "pt-BR",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
