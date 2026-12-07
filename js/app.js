@@ -2,6 +2,7 @@ import { STEPS, PARTS, WHERE, POSTURES, ROLES, BOOK, RIBBONS, SEASONS, COLOR_RUL
 import { formatDate, COLORS } from './liturgical.js';
 import { resolveDay, OFFICIAL } from './calendar.js';
 import { fetchLiturgia } from './liturgia.js';
+import { PRAYERS, PRAYER_GROUPS, MYSTERIES, mysteryOfDay, buildChaplet, HOURS, HOURS_FIXED, hoursInfo, OFICIO, oficioHourNow, REMINDER_HOURS, remindersICS } from './oracoes.js';
 
 const $main = document.getElementById('main');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -484,6 +485,317 @@ async function loadLiturgia(date) {
   }
 }
 
+// ---------- Orações ----------
+const prayerText = (t) => String(t || '').split('\n').map((l) => l.trim() ? `<p>${esc(l)}</p>` : '<p class="gap"></p>').join('');
+
+function viewOracoes() {
+  const today = new Date();
+  const r = resolveDay(today);
+  const md = mysteryOfDay(today);
+  const pascal = r.t.season === 'Tempo Pascal';
+  const hour = OFICIO.hours.find((h) => h.id === oficioHourNow(today));
+  const saved = (t) => { const s = store.get('terco.' + t, null); return s && s.i > 0 && s.day === isoDate(today) ? s : null; };
+  const card = (href, title, desc, extra = '') => `<li><a href="${href}"><h3>${title}</h3><p>${desc}</p>${extra}<span class="go" aria-hidden="true">›</span></a></li>`;
+  return `
+  <h1>Orações</h1>
+  <p class="lede" style="margin-top:12px">Terço, Rosário, o Ofício de Nossa Senhora e as orações do dia a dia, para rezar com o celular na mão.</p>
+
+  <section class="section">
+    <h2>Terços</h2>
+    <ul class="links" style="margin-top:12px">
+      ${card('#/oracoes/terco/' + md, `Terço de hoje: ${MYSTERIES[md].name}`, `Para ${formatDate(today).split(',')[0].toLowerCase()}. Guiado conta por conta.`, saved(md) ? '<p class="resume ui">Continuar de onde parou</p>' : '')}
+      ${card('#/oracoes/rosario', 'Rosário completo', 'Os 20 mistérios: Gozosos, Luminosos, Dolorosos e Gloriosos.', saved('rosario') ? '<p class="resume ui">Continuar de onde parou</p>' : '')}
+      ${card('#/oracoes/terco/misericordia', 'Terço da Misericórdia', 'Rezado com o terço comum, tradicionalmente às 15h.', saved('misericordia') ? '<p class="resume ui">Continuar de onde parou</p>' : '')}
+    </ul>
+    <details class="min"><summary><h3>Rezar outros mistérios</h3></summary>
+      <ul class="links">${Object.entries(MYSTERIES).map(([k, m]) => card('#/oracoes/terco/' + k, m.name, `Próprios de ${m.days}.`)).join('')}</ul>
+    </details>
+  </section>
+
+  <section class="section">
+    <h2>Ofícios</h2>
+    <ul class="links" style="margin-top:12px">
+      ${card('#/oracoes/oficio/' + hour.id, 'Ofício de Nossa Senhora', `Ofício da Imaculada Conceição. Agora: ${hour.name} (${hour.time}).`)}
+      ${card('#/oracoes/horas', 'Liturgia das Horas', 'O Ofício Divino da Igreja: o que é, as horas e como usar os livros hoje.')}
+      ${card('#/oracoes/horas/lembretes', 'Lembretes das horas', getRem().on ? 'Ligados. Toque para mudar os horários.' : 'Receba um aviso na hora de Laudes, Vésperas, Completas e outras.')}
+    </ul>
+  </section>
+
+  <section class="section">
+    <h2>Orações</h2>
+    ${pascal ? '<p class="muted ui" style="margin-top:6px">Tempo Pascal: no lugar do Angelus, reza-se a Rainha do Céu.</p>' : ''}
+    ${PRAYER_GROUPS.map((g) => `
+      <h3 class="group-h ui">${g.name}</h3>
+      ${g.ids.map((id) => `<details class="min prayer" id="pr-${id}"><summary><h3>${PRAYERS[id].name}</h3></summary><div class="prayer-text">${prayerText(PRAYERS[id].text)}${PRAYERS[id].note ? `<p class="muted ui" style="font-size:.95rem">${esc(PRAYERS[id].note)}</p>` : ''}</div></details>`).join('')}`).join('')}
+  </section>`;
+}
+
+// Terço guiado
+let chap = null;
+function viewTerco(type) {
+  const today = new Date();
+  const c = buildChaplet(type, today);
+  const key = 'terco.' + (type || mysteryOfDay(today));
+  const s = store.get(key, null);
+  const i = s && s.day === isoDate(today) && s.i < c.steps.length ? s.i : 0;
+  chap = { c, key, i };
+  setTimeout(renderTerco, 0);
+  return `
+  <a class="back" href="#/oracoes">‹ Orações</a>
+  <div class="terco" style="--lit-scale:${store.get('litSize', 1)}">
+    <div class="terco-head">
+      <div><h1>${esc(c.name)}</h1><p class="muted ui" style="margin-top:6px">${esc(c.note)} Toque no texto da oração para avançar.</p></div>
+    </div>
+    <div id="rp" aria-live="polite"></div>
+  </div>`;
+}
+function beadsSVG(step, c) {
+  const N = 55, cx = 120, cy = 108, R = 92;
+  const b = step.bead || {};
+  const set = b.set || 0;
+  const done = (kind, idx, s) => {
+    if (b.kind === 'end') return true;
+    if (kind === 'pend') return b.kind === 'loop' || (b.kind === 'pend' && idx < b.idx);
+    if (kind === 'loop') return b.kind === 'loop' && (s < set || (s === set && idx < b.idx));
+    return false;
+  };
+  let out = '';
+  for (let k = 0; k < N; k++) {
+    const a = Math.PI / 2 + ((k + 1) / (N + 1)) * Math.PI * 2;
+    const x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
+    const big = k % 11 === 0;
+    const cur = b.kind === 'loop' && b.idx === k;
+    out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${big ? 6 : 4}" class="bd${big ? ' big' : ''}${done('loop', k, set) ? ' done' : ''}${cur ? ' cur' : ''}"/>`;
+  }
+  const pend = [{ y: 262, big: true }, { y: 248 }, { y: 237 }, { y: 226 }];
+  pend.forEach((p, idx) => { const cur = b.kind === 'pend' && b.idx === idx; out += `<circle cx="120" cy="${p.y}" r="${p.big ? 6 : 4}" class="bd${p.big ? ' big' : ''}${done('pend', idx) ? ' done' : ''}${cur ? ' cur' : ''}"/>`; });
+  const medalCur = b.kind === 'pend' && b.idx === 4;
+  out += `<path d="M120 200 L120 220" class="chain"/><rect x="112" y="204" width="16" height="12" rx="5" class="bd medal${medalCur ? ' cur' : ''}${done('pend', 4) ? ' done' : ''}"/>`;
+  out += `<path d="M120 270v22M112 278h16" class="cross${b.kind === 'cross' ? ' cur' : ''}"/>`;
+  return `<svg class="beads" viewBox="0 0 240 300" role="img" aria-label="Contas do terço">${out}</svg>`;
+}
+function renderTerco() {
+  const el = document.getElementById('rp');
+  if (!el || !chap) return;
+  const { c, i } = chap;
+  const st = c.steps[i];
+  const pct = Math.round((i / (c.steps.length - 1)) * 100);
+  const setLabel = c.sets > 1 && st.bead && st.bead.kind === 'loop' ? `<p class="ui muted">Parte ${st.bead.set + 1} de ${c.sets}</p>` : '';
+  const prayer = st.p ? PRAYERS[st.p] : null;
+  el.innerHTML = `
+    <div class="terco-grid">
+      <div class="terco-beads">${beadsSVG(st, c)}${setLabel}</div>
+      <div class="terco-main">
+        <div class="progress-line" aria-label="Progresso: ${pct}%"><i style="width:${pct}%"></i></div>
+        <p class="step-top ui"><span>${esc(st.title)}${st.count ? '' : ''}</span><span>${i + 1} de ${c.steps.length}</span></p>
+        ${st.count ? `<p class="count" aria-label="Ave-Maria ${st.count} de 10"><b>${st.count}</b><span>/10</span></p>` : ''}
+        ${st.mystery ? `<div class="mystery"><p class="ui rubric">${esc(st.title)}</p><h2>${esc(st.mystery.name)}</h2><p class="ui muted">${esc(st.mystery.ref)}</p><p>${esc(st.mystery.med)}</p><p class="muted ui" style="font-size:.95rem;margin-top:8px">Contemple este mistério durante a dezena.</p></div>` : ''}
+        ${st.part ? `<div class="mystery"><h2>${esc(st.title)}</h2><p class="ui muted">${esc(st.sub || '')}</p></div>` : ''}
+        ${prayer ? `<button class="prayer-card" data-terco="next" aria-label="${esc(prayer.name)}. Toque para seguir."><span class="ui muted pc-sub">${esc(st.sub || '')}</span><span class="pc-text">${prayerText(prayer.text)}</span></button>` : ''}
+        <div class="terco-nav ui">
+          <button class="btn ghost" data-terco="prev" ${i === 0 ? 'disabled' : ''}>‹ Voltar</button>
+          ${i < c.steps.length - 1 ? '<button class="btn" data-terco="next">Próximo ›</button>' : '<button class="btn" data-terco="restart">Recomeçar</button>'}
+        </div>
+        ${i === c.steps.length - 1 ? '<p class="done-msg">Terço concluído. Que Nossa Senhora interceda por você.</p>' : ''}
+      </div>
+    </div>`;
+}
+function moveTerco(d) {
+  if (!chap) return;
+  const n = chap.c.steps.length;
+  chap.i = d === 0 ? 0 : Math.min(n - 1, Math.max(0, chap.i + d));
+  store.set(chap.key, { i: chap.i, day: isoDate(new Date()) });
+  if (d > 0 && navigator.vibrate) { try { navigator.vibrate(8); } catch { /* sem vibração */ } }
+  renderTerco();
+  const top = document.querySelector('.terco-main');
+  if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: 'start' });
+}
+
+// Ofício de Nossa Senhora
+function viewOficio(id) {
+  const h = OFICIO.hours.find((x) => x.id === id) || OFICIO.hours.find((x) => x.id === oficioHourNow());
+  const idx = OFICIO.hours.indexOf(h);
+  const prev = OFICIO.hours[idx - 1], next = OFICIO.hours[idx + 1];
+  return `
+  <a class="back" href="#/oracoes">‹ Orações</a>
+  <h1>${OFICIO.name}</h1>
+  <p class="lede" style="margin-top:10px">${OFICIO.about}</p>
+  <nav class="hour-tabs ui" aria-label="Horas do Ofício">${OFICIO.hours.map((x) => `<a href="#/oracoes/oficio/${x.id}" ${x.id === h.id ? 'aria-current="page"' : ''}>${x.name}<small>${x.time}</small></a>`).join('')}</nav>
+  <article class="oficio lit" style="--lit-scale:${store.get('litSize', 1)}">
+    <h2 class="of-h">${h.name} <span class="muted ui">${h.time}</span></h2>
+    <section class="lit-sec"><h2>Abertura</h2><div class="lit-text">${prayerText(h.opening)}</div></section>
+    <section class="lit-sec"><h2>Glória</h2><div class="lit-text">${prayerText(OFICIO.gloria)}</div></section>
+    <section class="lit-sec"><h2>Hino</h2><div class="lit-text hymn">${prayerText(h.hymn)}</div></section>
+    <section class="lit-sec"><h2>Oração</h2><div class="lit-text">${prayerText(OFICIO.oracao)}</div></section>
+    ${h.closing ? `<section class="lit-sec"><h2>${h.closing.name}</h2><div class="lit-text">${prayerText(h.closing.text)}</div></section>` : ''}
+  </article>
+  <nav class="pager ui" aria-label="Outras horas">
+    ${prev ? `<a class="btn ghost" href="#/oracoes/oficio/${prev.id}">‹ ${prev.name}</a>` : '<button class="btn ghost" disabled>‹ Anterior</button>'}
+    ${next ? `<a class="btn" href="#/oracoes/oficio/${next.id}">${next.name} ›</a>` : '<a class="btn" href="#/oracoes">Concluir</a>'}
+  </nav>
+  <p class="foot">${OFICIO.source} Há pequenas variações de redação entre devocionários.</p>`;
+}
+
+// Liturgia das Horas (guia)
+function viewHoras(open) {
+  const r = resolveDay(new Date());
+  const info = hoursInfo(r.t, new Date());
+  return `
+  <a class="back" href="#/oracoes">‹ Orações</a>
+  <h1>Liturgia das Horas</h1>
+  <p class="lede" style="margin-top:12px">Também chamada Ofício Divino, é a oração oficial da Igreja, que santifica as horas do dia com salmos, cânticos, leituras e preces. Padres, diáconos e religiosos a rezam por obrigação; todos os fiéis são convidados a rezar, sobretudo Laudes e Vésperas.</p>
+
+  <section class="section">
+    <h2>Hoje</h2>
+    <div class="day-card" style="--c:${colorOf(r.color).hex}">
+      <h3>${esc(r.cel.name)}</h3>
+      <dl>
+        <dt>Livro</dt><dd>${esc(info.volume)}</dd>
+        <dt>Saltério</dt><dd>${info.roman ? `Semana ${info.roman} do Saltério` : 'Conforme indicado no livro'}</dd>
+        <dt>Próprio</dt><dd>${esc(r.cel.kind === 'saint' ? `Próprio dos Santos: ${r.cel.name}` : `Próprio do Tempo: ${r.t.season}`)}</dd>
+      </dl>
+      ${info.note ? `<p style="margin-top:10px;font-size:1rem">${esc(info.note)}</p>` : ''}
+    </div>
+    <p class="muted" style="font-size:1rem;margin-top:10px">Os salmos seguem um ciclo de quatro semanas (o Saltério). Antífonas, leituras e orações vêm do Próprio do Tempo ou dos Santos. Nas solenidades e festas, quase tudo é próprio.</p>
+  </section>
+
+  <section class="section">
+    <h2>As horas</h2>
+    ${HOURS.map((h) => `<details class="min" id="hora-${h.id}" ${open === h.id ? 'open' : ''}><summary><h3>${h.name}<small class="ui muted" style="display:block;font-weight:400">${h.when}</small></h3></summary><p style="margin-bottom:10px">${h.what}</p><ol class="hour-parts">${h.parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ol></details>`).join('')}
+  </section>
+
+  <section class="section">
+    <h2>Partes fixas</h2>
+    ${HOURS_FIXED.map((f) => `<div class="lit-text" style="margin-top:10px">${prayerText(f.text)}</div><p class="muted ui" style="font-size:.95rem;margin-top:8px">${esc(f.note)}</p>`).join('')}
+  </section>
+
+  <section class="section">
+    <h2>Como rezar com o livro</h2>
+    <ol class="steps">
+      <li><div><h3>Escolha o volume</h3><p>A edição brasileira tem 4 volumes. Hoje: ${esc(info.volume)}.</p></div></li>
+      <li><div><h3>Marque as fitas</h3><p>Uma no Saltério (semana ${info.roman || 'indicada'}, dia da semana), outra no Próprio do dia e outra no Ordinário, onde estão as partes fixas e os cânticos de Zacarias, de Maria e de Simeão.</p></div></li>
+      <li><div><h3>Siga as rubricas</h3><p>Como no Missal, o vermelho indica o que fazer: se o texto vem do Próprio ou do Saltério, se há Te Deum, se o Aleluia é omitido.</p></div></li>
+    </ol>
+    <p class="muted" style="font-size:1rem;margin-top:12px">Os textos completos da Liturgia das Horas são da CNBB e não estão disponíveis abertamente para outros apps. Para rezar no celular com os textos oficiais, a CNBB tem uma edição digital em parceria com o app iLiturgia.</p>
+  </section>
+
+  ${remindersBlock()}
+
+  <section class="section">
+    <h2>E o Ofício de Nossa Senhora?</h2>
+    <p style="margin-top:8px">O Ofício da Imaculada Conceição é uma devoção popular, feita no modelo da Liturgia das Horas, com as mesmas horas e textos fixos. Não substitui a oração oficial da Igreja, mas é uma ótima porta de entrada.</p>
+    <p style="margin-top:14px"><a class="btn ghost" href="#/oracoes/oficio/${oficioHourNow()}">Rezar o Ofício de Nossa Senhora</a></p>
+  </section>`;
+}
+
+// ---------- Lembretes das horas ----------
+function alertInline(msg) { const sec = document.getElementById('lembretes'); if (!sec) return; let p = sec.querySelector('.rem-msg'); if (!p) { p = document.createElement('p'); p.className = 'rem-msg rubric ui'; p.setAttribute('role', 'status'); sec.querySelector('.rem-actions').prepend(p); } p.textContent = msg; }
+function getRem() {
+  const s = store.get('lembretes', null) || {};
+  const hours = {};
+  REMINDER_HOURS.forEach((h) => { const v = (s.hours || {})[h.id] || {}; hours[h.id] = { on: v.on ?? h.on, time: v.time || h.time }; });
+  return { on: s.on ?? false, hours };
+}
+function setRem(r) { store.set('lembretes', r); }
+const notifState = () => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+
+function remindersBlock() {
+  const r = getRem();
+  const ns = notifState();
+  const nsText = { granted: 'Notificações do aparelho ativadas.', denied: 'O aparelho bloqueou as notificações deste site. Libere nas configurações do navegador.', default: 'O aparelho ainda não permitiu notificações.', unsupported: 'Este navegador não mostra notificações de sites. No iPhone, instale o app na tela inicial primeiro.' }[ns];
+  return `
+  <section class="section" id="lembretes">
+    <h2>Lembretes</h2>
+    <p class="muted" style="margin-top:6px">Na hora escolhida, o app mostra um aviso para rezar. Marque as horas que você reza.</p>
+    <div class="seg ui" role="group" aria-label="Lembretes">
+      <button data-rem-master="1" aria-pressed="${r.on}">Ligados</button>
+      <button data-rem-master="0" aria-pressed="${!r.on}">Desligados</button>
+    </div>
+    <ul class="rem-list ui">
+      ${REMINDER_HOURS.map((h) => `<li>
+        <label class="rem-check"><input type="checkbox" id="rem-${h.id}" data-rem-on="${h.id}" ${r.hours[h.id].on ? 'checked' : ''}><span><b>${h.name}</b><small>${h.label}</small></span></label>
+        <input type="time" id="rem-t-${h.id}" data-rem-time="${h.id}" value="${r.hours[h.id].time}" aria-label="Horário de ${h.name}">
+      </li>`).join('')}
+    </ul>
+    <div class="rem-actions">
+      <div>
+        <h3>Avisos com o app fechado</h3>
+        <p class="muted" style="font-size:1rem">Coloque os horários marcados como alarmes diários na agenda do celular. É o jeito mais garantido: o celular avisa mesmo com o app fechado.</p>
+        <button class="btn" data-rem-ics>Adicionar ao calendário do celular</button>
+        <p class="muted ui" style="font-size:.9rem;margin-top:6px">No iPhone, toque em “Adicionar tudo”. No Android, abra o arquivo baixado com o Google Agenda.</p>
+      </div>
+      <div>
+        <h3>Notificações do aparelho</h3>
+        <p class="muted" style="font-size:1rem">Funcionam enquanto o app estiver aberto, mesmo em segundo plano. ${esc(nsText)}</p>
+        ${ns === 'default' ? '<button class="btn ghost" data-rem-perm>Permitir notificações</button>' : ''}
+      </div>
+      <p><button class="btn ghost" data-rem-test>Ver como fica o aviso</button></p>
+    </div>
+  </section>`;
+}
+
+function dueReminder(now = new Date()) {
+  const r = getRem();
+  if (!r.on) return null;
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const seen = store.get('lembrete.visto', {});
+  const today = isoDate(now);
+  for (const h of REMINDER_HOURS) {
+    const v = r.hours[h.id];
+    if (!v.on) continue;
+    const [hh, mm] = v.time.split(':').map(Number);
+    const t = hh * 60 + mm;
+    if (mins >= t && mins < t + 60 && !(seen[today] || []).includes(h.id)) return { ...h, time: v.time };
+  }
+  return null;
+}
+function markSeen(id) {
+  const today = isoDate(new Date());
+  const seen = store.get('lembrete.visto', {});
+  store.set('lembrete.visto', { [today]: [...new Set([...(seen[today] || []), id])] });
+}
+function showReminder(h, test = false) {
+  let el = document.getElementById('reminder');
+  if (!el) { el = document.createElement('div'); el.id = 'reminder'; el.className = 'reminder'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-labelledby', 'rem-title'); document.body.appendChild(el); }
+  el.innerHTML = `
+    <div class="rem-card">
+      <p class="ui rem-kicker">${h.time} · Liturgia das Horas</p>
+      <h2 id="rem-title">Está na hora de rezar ${esc(h.name)}</h2>
+      <p class="muted">${esc(h.label)}</p>
+      <div class="rem-btns ui">
+        <a class="btn" href="#/oracoes/horas/${h.guide}" data-rem-close="${h.id}">Rezar agora</a>
+        <button class="btn ghost" data-rem-close="${h.id}">Dispensar</button>
+      </div>
+    </div>`;
+  el.hidden = false;
+  el.querySelector('.btn').focus({ preventScroll: true });
+  if (!test) markSeen(h.id);
+}
+async function systemNotify(h) {
+  if (notifState() !== 'granted') return;
+  const body = `${h.label}. Toque para abrir o guia.`;
+  const url = `./#/oracoes/horas/${h.guide}`;
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.showNotification(`Hora de rezar ${h.name}`, { body, icon: 'icon.svg', tag: 'lh-' + h.id, data: { url } });
+    else new Notification(`Hora de rezar ${h.name}`, { body, icon: 'icon.svg', tag: 'lh-' + h.id });
+  } catch { /* o aviso dentro do app continua valendo */ }
+}
+function checkReminders() {
+  const h = dueReminder();
+  if (!h) return;
+  if (document.hidden) systemNotify(h);
+  showReminder(h);
+}
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('[data-rem-close]');
+  if (c) { const el = document.getElementById('reminder'); if (el) el.hidden = true; return; }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const el = document.getElementById('reminder'); if (el && !el.hidden) el.hidden = true; } });
+setInterval(checkReminders, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* sem service worker */ } }
+
 // ---------- Tema ----------
 const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
 function themePref() { return store.get('theme', 'auto'); }
@@ -515,6 +827,13 @@ function route() {
     case 'livro': html = viewLivro(parts[1]); break;
     case 'calendario': html = viewCalendario(); break;
     case 'liturgia': html = viewLiturgia(parts[1]); break;
+    case 'oracoes':
+      if (parts[1] === 'terco') html = viewTerco(parts[2]);
+      else if (parts[1] === 'rosario') html = viewTerco('rosario');
+      else if (parts[1] === 'oficio') html = viewOficio(parts[2]);
+      else if (parts[1] === 'horas') html = viewHoras(parts[2]);
+      else html = viewOracoes();
+      break;
     case 'gestos': html = viewGestos(); nav = 'mais'; break;
     case 'funcoes': html = viewFuncoes(); nav = 'mais'; break;
     case 'glossario': html = viewGlossario(); nav = 'mais'; break;
@@ -530,10 +849,27 @@ function route() {
   const anchor = parts[0] === 'livro' && parts[1] && document.getElementById(parts[1]);
   if (anchor) anchor.scrollIntoView(); else window.scrollTo(0, 0);
   if (parts[0]) $main.focus({ preventScroll: true });
+  const openHour = parts[0] === 'oracoes' && parts[1] === 'horas' && parts[2] && (document.getElementById('hora-' + parts[2]) || document.getElementById(parts[2]));
+  if (openHour) setTimeout(() => openHour.scrollIntoView({ block: "start" }), 60);
+  const curHour = $main.querySelector('.hour-tabs [aria-current]');
+  if (curHour) curHour.parentElement.scrollLeft = curHour.offsetLeft - 16;
 }
 
 // ---------- Interações ----------
-$main.addEventListener('click', (e) => {
+$main.addEventListener('click', async (e) => {
+  const rm = e.target.closest('[data-rem-master]');
+  if (rm) { const r = getRem(); r.on = rm.dataset.remMaster === '1'; setRem(r); document.querySelectorAll('[data-rem-master]').forEach((b) => b.setAttribute('aria-pressed', b === rm)); if (r.on) checkReminders(); return; }
+  if (e.target.closest('[data-rem-test]')) { const h = REMINDER_HOURS.find((x) => x.id === 'vesperas'); showReminder({ ...h, time: getRem().hours.vesperas.time }, true); return; }
+  if (e.target.closest('[data-rem-perm]')) { try { await Notification.requestPermission(); } catch { /* recusado */ } route(); return; }
+  if (e.target.closest('[data-rem-ics]')) {
+    const r = getRem(); const sel = REMINDER_HOURS.filter((h) => r.hours[h.id].on).map((h) => ({ ...h, time: r.hours[h.id].time }));
+    if (!sel.length) { alertInline('Marque pelo menos uma hora antes de adicionar ao calendário.'); return; }
+    const url = URL.createObjectURL(new Blob([remindersICS(sel)], { type: 'text/calendar' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'liturgia-das-horas.ics'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000); return;
+  }
+  const tc = e.target.closest('[data-terco]');
+  if (tc) { const a = tc.dataset.terco; moveTerco(a === 'next' ? 1 : a === 'prev' ? -1 : 0); return; }
   const ls = e.target.closest('[data-lit-size]');
   if (ls) { const v = Math.min(1.5, Math.max(0.85, +(store.get('litSize', 1) + 0.15 * +ls.dataset.litSize).toFixed(2))); store.set('litSize', v); document.querySelector('.lit').style.setProperty('--lit-scale', v); return; }
   if (e.target.closest('[data-lit-retry]')) { const v = document.getElementById('lit-dt').value; loadLiturgia(parseIso(v)); return; }
@@ -572,6 +908,10 @@ $main.addEventListener('click', (e) => {
     $main.innerHTML = viewTeste();
   }
 });
+$main.addEventListener('change', (e) => {
+  const on = e.target.dataset.remOn, tm = e.target.dataset.remTime;
+  if (on || tm) { const r = getRem(); if (on) r.hours[on].on = e.target.checked; if (tm && e.target.value) r.hours[tm].time = e.target.value; setRem(r); }
+});
 $main.addEventListener('input', (e) => {
   if (e.target.id === 'lit-dt' && e.target.value) { location.hash = '#/liturgia/' + e.target.value; return; }
   if (e.target.dataset.page) { const k = e.target.dataset.page, v = e.target.value.replace(/\D/g, ''); e.target.value = v; store.set('pg.' + k, v); document.querySelectorAll(`[data-page="${CSS.escape(k)}"]`).forEach((x) => { if (x !== e.target) x.value = v; }); return; }
@@ -583,7 +923,13 @@ $main.addEventListener('input', (e) => {
 });
 // Setas do teclado no modo passo a passo
 document.addEventListener('keydown', (e) => {
-  if (!location.hash.startsWith('#/missa/') || e.target.matches('input, textarea')) return;
+  if (e.target.matches && e.target.matches('input, textarea')) return;
+  if (/^#\/oracoes\/(terco|rosario)/.test(location.hash)) {
+    if (e.key === 'ArrowRight' || e.key === ' ') { if (e.key === ' ' && e.target.closest && e.target.closest('button')) return; e.preventDefault(); moveTerco(1); }
+    if (e.key === 'ArrowLeft') moveTerco(-1);
+    return;
+  }
+  if (!location.hash.startsWith('#/missa/')) return;
   const pager = $main.querySelector('.pager');
   if (!pager) return;
   const links = pager.querySelectorAll('a');
@@ -594,7 +940,7 @@ document.addEventListener('keydown', (e) => {
 let tx = null;
 $main.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; }, { passive: true });
 $main.addEventListener('touchend', (e) => {
-  if (tx === null || !location.hash.startsWith('#/missa/')) return;
+  if (tx === null || !/^#\/(missa\/|oracoes\/(terco|rosario))/.test(location.hash)) return;
   const dx = e.changedTouches[0].clientX - tx; tx = null;
   if (Math.abs(dx) < 70) return;
   document.dispatchEvent(new KeyboardEvent('keydown', { key: dx < 0 ? 'ArrowRight' : 'ArrowLeft' }));
@@ -603,3 +949,4 @@ $main.addEventListener('touchend', (e) => {
 window.addEventListener('hashchange', () => { route(); syncThemeUI(); });
 route();
 syncThemeUI();
+checkReminders();
