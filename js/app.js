@@ -104,12 +104,12 @@ function viewHome() {
     <h2>Aprenda</h2>
     <ul class="links" style="margin-top:12px">
       ${[
-        ['#/missa', 'As partes da Missa', 'Os 29 momentos da celebração, em ordem, com a postura e onde encontrar cada texto.'],
-        ['#/livro', 'Como o Missal é organizado', 'As seções do livro, as fitas e o roteiro para preparar o Missal.'],
-        ['#/calendario', 'Ano litúrgico e cores', 'Tempos, cores, graus das celebrações e o dia litúrgico de qualquer data.'],
-        ['#/gestos', 'Gestos, posturas e silêncio', 'Quando ficar de pé, sentado ou de joelhos, segundo a IGMR 42–45.'],
-        ['#/funcoes', 'Funções na Missa', 'Diácono, acólito, leitor, concelebração.'],
-        ['#/teste', 'Teste o que aprendeu', '10 perguntas rápidas.'],
+        ['#/missa', 'As partes da Missa', 'Os 29 momentos da celebração, em ordem, com a postura e onde encontrar cada texto'],
+        ['#/livro', 'Como o Missal é organizado', 'As seções do livro, as fitas e o roteiro para preparar o Missal'],
+        ['#/calendario', 'Ano litúrgico e cores', 'Tempos, cores, graus das celebrações e o dia litúrgico de qualquer data'],
+        ['#/gestos', 'Gestos, posturas e silêncio', 'Quando ficar de pé, sentado ou de joelhos, segundo a IGMR 42–45'],
+        ['#/funcoes', 'Funções na Missa', 'Diácono, acólito, leitor, concelebração'],
+        ['#/teste', 'Teste o que aprendeu', '10 perguntas rápidas'],
       ].map(([h, t, d]) => `<li><a href="${h}"><h3>${t}</h3><p>${d}</p><span class="go" aria-hidden="true">›</span></a></li>`).join('')}
     </ul>
   </section>
@@ -153,7 +153,7 @@ function viewStep(id, follow) {
   const progress = PARTS.map((p, pi) => {
     const list = partSteps(p.id);
     let pct = pi < partIdx ? 100 : pi > partIdx ? 0 : ((list.indexOf(s) + 1) / list.length) * 100;
-    return `<div title="${p.name}"><i style="width:${pct}%"></i></div>`;
+    return `<div title="${p.name}"><i style="transform:scaleX(${pct / 100})"></i></div>`;
   }).join('');
   const roleText = s.roles[role];
   return `
@@ -362,7 +362,7 @@ function viewTeste() {
   if (quiz.i >= QUIZ.length) {
     return `<a class="back" href="#/mais">‹ Mais</a><h1>Resultado</h1>
       <p class="score" style="margin-top:20px">${quiz.score}/${QUIZ.length}</p>
-      <p style="margin-top:12px">${quiz.score >= 8 ? 'Você já sabe se orientar no Missal.' : 'Reveja as partes da Missa e a organização do livro e tente de novo.'}</p>
+      <p style="margin-top:12px">${quiz.score >= 8 ? 'Você já sabe se orientar no Missal' : 'Reveja as partes da Missa e a organização do livro e tente de novo.'}</p>
       <p style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-quiz="restart">Refazer o teste</button><a class="btn ghost" href="#/missa">Rever as partes da Missa</a></p>`;
   }
   const item = QUIZ[quiz.i];
@@ -586,7 +586,7 @@ function renderTerco() {
     <div class="terco-grid">
       <div class="terco-beads">${beadsSVG(st, c)}${setLabel}</div>
       <div class="terco-main">
-        <div class="progress-line" aria-label="Progresso: ${pct}%"><i style="width:${pct}%"></i></div>
+        <div class="progress-line" aria-label="Progresso: ${pct}%"><i style="transform:scaleX(${pct / 100})"></i></div>
         <p class="step-top ui"><span>${esc(st.title)}${st.count ? '' : ''}</span><span>${i + 1} de ${c.steps.length}</span></p>
         ${st.count ? `<p class="count" aria-label="Ave-Maria ${st.count} de 10"><b>${st.count}</b><span>/10</span></p>` : ''}
         ${st.mystery ? `<div class="mystery"><p class="ui rubric">${esc(st.title)}</p><h2>${esc(st.mystery.name)}</h2><p class="ui muted">${esc(st.mystery.ref)}</p><p>${esc(st.mystery.med)}</p><p class="muted ui" style="font-size:.95rem;margin-top:8px">Contemple este mistério durante a dezena.</p></div>` : ''}

@@ -231,7 +231,7 @@ export function resolveDay(date = new Date()) {
     ribbons.push({ id: 'proprio', label: 'Próprio do dia', where: `Próprio do Tempo — ${holyWeek ? 'Semana Santa' : t.season}`, detail: cel.name, page: `form:${t.title}`,
       pg: exact ? pg(exact, false, tp.note || '') : tp ? pg(tp.p, true, tp.note) : pg(start, true, `O índice do Missal não traz a página de cada dia. O ${holyWeek ? 'tempo' : t.season} começa na p. ${start}: procure a partir dela pelo título do dia.`) });
   }
-  ribbons.push({ id: 'ordinario', label: 'Ordinário', where: 'Ordinário da Missa — Ritos iniciais', detail: `${gloria ? 'Com Glória' : 'Sem Glória'}. ${credo ? 'Com Creio' : 'Sem Creio'}.`, page: 'ordinario', pg: pg(P.ORDINARIO.ritosIniciais) });
+  ribbons.push({ id: 'ordinario', label: 'Ordinário', where: 'Ordinário da Missa — Ritos iniciais', detail: `${gloria ? 'Com Glória' : 'Sem Glória'}, ${credo ? 'com Creio' : 'sem Creio'}`, page: 'ordinario', pg: pg(P.ORDINARIO.ritosIniciais) });
   const pref = preface(t, cel, date);
   ribbons.push({ id: 'prefacio', label: 'Prefácio', where: pref.where || 'Ordinário — Prefácios', detail: pref.text, page: `pref:${pref.key}`, pg: pg(pref.page) });
   const oe = (t.isSunday || solemnLike) ? 'Oração Eucarística III' : 'Oração Eucarística II';
