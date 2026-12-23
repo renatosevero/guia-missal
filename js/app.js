@@ -1,6 +1,7 @@
 import { STEPS, PARTS, WHERE, POSTURES, ROLES, BOOK, RIBBONS, SEASONS, COLOR_RULES, PRECEDENCE, FIND_STEPS, GESTURES, MINISTRIES, GLOSSARY, QUIZ } from './data.js';
 import { formatDate, COLORS } from './liturgical.js';
-import { resolveDay, OFFICIAL } from './calendar.js';
+import { resolveDay, OFFICIAL, SANCTORAL_OF } from './calendar.js';
+import * as BIB from './biblia.js';
 import { fetchLiturgia } from './liturgia.js';
 import { PRAYERS, PRAYER_GROUPS, MYSTERIES, mysteryOfDay, buildChaplet, HOURS, HOURS_FIXED, hoursInfo, OFICIO, oficioHourNow, REMINDER_HOURS, remindersICS } from './oracoes.js';
 
@@ -77,6 +78,7 @@ function viewHome() {
     <h1 id="hoje">${esc(r.cel.name)}</h1>
     ${liturgyBlock(r)}
   </section>
+  ${dayWordBlock(r)}
   ${ribbonsBlock(r)}
   <div class="hero-actions">
     <a class="btn" href="#/missa/entrada?acompanhar=1">Acompanhar a Missa passo a passo</a>
@@ -320,6 +322,8 @@ function viewMais() {
   <h1>Mais</h1>
   <ul class="links" style="margin-top:20px">
     ${[
+      ['#/catecismo', 'Catecismo da Igreja Católica', 'A estrutura e o plano para ler o Catecismo em um ano'],
+      ['#/livro', 'Como o Missal é organizado', 'As seções do livro, as fitas e como achar a Missa do dia'],
       ['#/calendario', 'Calendário e consulta do dia', 'Celebração, cor e fitas de qualquer data; tempos e cores litúrgicas'],
       ['#/gestos', 'Gestos, posturas e silêncio', 'IGMR 39–45'],
       ['#/funcoes', 'Funções na Missa', 'Diácono, acólito, leitor, concelebração'],
@@ -516,6 +520,7 @@ function viewOracoes() {
     <h2>Ofícios</h2>
     <ul class="links" style="margin-top:12px">
       ${card('#/oracoes/oficio/' + hour.id, 'Ofício de Nossa Senhora', `Ofício da Imaculada Conceição. Agora: ${hour.name} (${hour.time}).`)}
+      ${card('#/oracoes/lectio', 'Leitura orante', 'A Lectio Divina com o Evangelho do dia, em seis passos')}
       ${card('#/oracoes/horas', 'Liturgia das Horas', 'O Ofício Divino da Igreja: o que é, as horas e como usar os livros hoje.')}
       ${card('#/oracoes/horas/lembretes', 'Lembretes das horas', getRem().on ? 'Ligados. Toque para mudar os horários.' : 'Receba um aviso na hora de Laudes, Vésperas, Completas e outras.')}
     </ul>
@@ -796,6 +801,177 @@ setInterval(checkReminders, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* sem service worker */ } }
 
+// ---------- Bíblia ----------
+const marksGet = () => store.get('marcas', {});
+const markKey = (id, c, v) => `${id} ${c} ${v}`;
+function bibCredit() { return `<p class="foot">${esc(BIB.CREDIT)} Numeração dos Salmos da Vulgata (ex.: Sl 22 = “O Senhor é meu pastor”).</p>`; }
+
+function viewBiblia(parts, query) {
+  const sub = parts[1];
+  if (sub === 'busca') return viewBibliaBusca(new URLSearchParams(query || '').get('q') || '');
+  if (sub === 'marcadores') return viewMarcadores();
+  if (sub && parts[2]) return viewCapitulo(sub, +parts[2], new URLSearchParams(query || '').get('v'));
+  if (sub) return viewLivroBiblia(sub);
+  const last = store.get('ultimaLeitura', null);
+  setTimeout(async () => {
+    const B = await BIB.books();
+    const box = document.getElementById('bib-books');
+    if (box) box.innerHTML = BIB.GROUPS.map((g, gi) => `${g.nt && !BIB.GROUPS[gi - 1].nt ? '<h2 style="margin-top:40px">Novo Testamento</h2>' : ''}<h3 class="group-h ui">${g.name}</h3><div class="book-grid">${g.ids.map((id) => `<a href="#/biblia/${id}"><b>${esc(B[id].nome)}</b><small class="ui">${BIB.ABBR[id]}, ${B[id].capitulos} cap.</small></a>`).join('')}</div>`).join('');
+    const vd = BIB.dailyRef(); const v = await BIB.verse(vd.id, vd.cap, vd.v);
+    const el = document.getElementById('bib-vd');
+    if (el && v) el.innerHTML = `<p class="kick-ui ui">Versículo do dia</p><blockquote>${esc(v.texto)}</blockquote><a class="ref-link ui" href="#/biblia/${vd.id}/${vd.cap}?v=${vd.v}">${BIB.ABBR[vd.id]} ${vd.cap},${vd.v}</a>`;
+  }, 0);
+  return `
+  <h1>Bíblia</h1>
+  <p class="lede" style="margin-top:12px">Os 73 livros da Bíblia católica, na tradução do Pe. António Pereira de Figueiredo.</p>
+  <form class="bib-search ui" id="bib-form" role="search"><input class="search" id="bib-q" type="search" placeholder="Buscar uma palavra ou ir para Jo 3,16" aria-label="Buscar na Bíblia" autocomplete="off"><button class="btn" type="submit">Buscar</button></form>
+  <div class="bib-top">
+    ${last ? `<a class="continue" href="#/biblia/${last.id}/${last.cap}"><small class="ui muted">Continuar lendo</small><b>${esc(last.nome)} ${last.cap}</b></a>` : ''}
+    <a class="continue" href="#/biblia/marcadores"><small class="ui muted">Meus marcadores</small><b>${Object.keys(marksGet()).length} versículos</b></a>
+  </div>
+  <div class="vd" id="bib-vd"></div>
+  <section class="section"><h2>Antigo Testamento</h2><div id="bib-books"><p class="empty">Carregando os livros…</p></div></section>
+  ${bibCredit()}`;
+}
+
+function viewLivroBiblia(id) {
+  setTimeout(async () => {
+    const B = await BIB.books(); const b = B[id]; const el = document.getElementById('bib-ch');
+    if (!b) { el.innerHTML = '<p class="empty">Livro não encontrado.</p>'; return; }
+    document.getElementById('bib-name').textContent = b.nome; document.title = b.nome + ' · Guia do Missal Romano';
+    el.innerHTML = `<div class="ch-grid">${Array.from({ length: b.capitulos }, (_, i) => `<a href="#/biblia/${id}/${i + 1}">${i + 1}</a>`).join('')}</div>`;
+  }, 0);
+  return `<a class="back" href="#/biblia">‹ Bíblia</a><h1 id="bib-name">${esc(BIB.ABBR[id] || id)}</h1><p class="muted ui" style="margin-top:8px">Escolha o capítulo</p><div id="bib-ch"></div>`;
+}
+
+function viewCapitulo(id, cap, vSel) {
+  const size = store.get('litSize', 1);
+  setTimeout(async () => {
+    const el = document.getElementById('bib-text');
+    try {
+      const [B, d] = await Promise.all([BIB.books(), BIB.book(id)]);
+      const c = d.capitulos.find((x) => x.cap === cap);
+      if (!c) { el.innerHTML = '<p class="empty">Capítulo não encontrado.</p>'; return; }
+      store.set('ultimaLeitura', { id, cap, nome: d.nome });
+      document.getElementById('bib-title').textContent = `${d.nome} ${cap}`;
+      document.title = `${d.nome} ${cap} · Guia do Missal Romano`;
+      const M = marksGet();
+      el.innerHTML = c.versiculos.map((v) => `<span class="vv${M[markKey(id, cap, v.v)] ? ' marked' : ''}" id="v${v.v}" data-v="${v.v}" tabindex="0"><sup class="vs">${v.v}</sup>${esc(v.texto)} </span>`).join('');
+      const max = B[id].capitulos;
+      document.getElementById('bib-pager').innerHTML = `${cap > 1 ? `<a class="btn ghost" href="#/biblia/${id}/${cap - 1}">‹ Capítulo ${cap - 1}</a>` : '<span></span>'}${cap < max ? `<a class="btn" href="#/biblia/${id}/${cap + 1}">Capítulo ${cap + 1} ›</a>` : '<a class="btn" href="#/biblia">Bíblia</a>'}`;
+      if (vSel) { const [a, b2] = String(vSel).split('-').map(Number); for (let i = a; i <= (b2 || a); i++) { const s = document.getElementById('v' + i); if (s) s.classList.add('focus'); } const s = document.getElementById('v' + a); if (s) setTimeout(() => s.scrollIntoView({ block: 'center' }), 50); }
+    } catch { el.innerHTML = '<p class="empty">Não foi possível abrir este capítulo. Verifique a conexão e tente de novo.</p>'; }
+  }, 0);
+  return `
+  <div class="lit" style="--lit-scale:${size}">
+    <a class="back" href="#/biblia/${id}">‹ Capítulos</a>
+    <div class="lit-tools ui" style="margin-top:0;border:0;padding:0">
+      <h1 id="bib-title">${esc(BIB.ABBR[id] || id)} ${cap}</h1>
+      <div class="seg" role="group" aria-label="Tamanho do texto"><button data-lit-size="-1" aria-label="Diminuir o texto">A−</button><button data-lit-size="1" aria-label="Aumentar o texto">A+</button></div>
+    </div>
+    <p class="muted ui" style="margin-top:8px;font-size:.95rem">Toque num versículo para marcar ou copiar</p>
+    <div class="bib-text lit-text" id="bib-text"><p class="empty">Carregando…</p></div>
+    <nav class="pager ui" id="bib-pager" aria-label="Capítulos"></nav>
+    <div class="vbar ui" id="vbar" hidden><span id="vbar-ref"></span><button class="btn ghost" data-vact="mark">Marcar</button><button class="btn" data-vact="copy">Copiar</button></div>
+  </div>
+  ${bibCredit()}`;
+}
+
+function viewMarcadores() {
+  const M = marksGet();
+  const keys = Object.keys(M).sort((a, b) => M[b].t - M[a].t);
+  return `<a class="back" href="#/biblia">‹ Bíblia</a><h1>Meus marcadores</h1>
+  ${keys.length ? `<ul class="links" style="margin-top:20px">${keys.map((k) => { const m = M[k]; const [id, c, v] = k.split(' '); return `<li><a href="#/biblia/${id}/${c}?v=${v}"><h3>${esc(m.nome || id)} ${c},${v}</h3><p>${esc(m.texto || '')}</p><span class="go" aria-hidden="true">›</span></a></li>`; }).join('')}</ul>` : '<p class="empty">Nenhum versículo marcado ainda. Abra um capítulo e toque num versículo para marcar.</p>'}`;
+}
+
+function viewBibliaBusca(q) {
+  setTimeout(async () => {
+    const out = document.getElementById('bib-res');
+    if (!q) { out.innerHTML = '<p class="empty">Digite uma palavra (ex.: misericórdia) ou uma citação (ex.: Jo 3,16).</p>'; return; }
+    const ref = await BIB.parseRef(q);
+    if (ref) { location.replace(`#/biblia/${ref.id}/${ref.cap}${ref.v1 ? `?v=${ref.v1}${ref.v2 ? '-' + ref.v2 : ''}` : ''}`); return; }
+    const res = await BIB.search(q, (i, n) => { const p = document.getElementById('bib-prog'); if (p) p.textContent = `Procurando… ${Math.round((i / n) * 100)}%`; });
+    if (!document.getElementById('bib-res')) return;
+    const words = BIB.norm(q).split(/\s+/).filter((w) => w.length > 1);
+    const hl = (t) => { let h = esc(t); for (const w of words) { const re = new RegExp(`(${w.split('').map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[\\u0300-\\u036f]?').join('')})`, 'gi'); h = h.normalize('NFD').replace(re, '<mark>$1</mark>').normalize('NFC'); } return h; };
+    out.innerHTML = res.length ? `<p class="muted ui">${res.length >= 300 ? 'Mais de 300' : res.length} versículos</p><ul class="links res">${res.map((r) => `<li><a href="#/biblia/${r.id}/${r.cap}?v=${r.v}"><h3>${esc(r.nome)} ${r.cap},${r.v}</h3><p>${hl(r.texto)}</p></a></li>`).join('')}</ul>` : `<p class="empty">Nenhum versículo com “${esc(q)}”. Tente outra palavra.</p>`;
+  }, 0);
+  return `<a class="back" href="#/biblia">‹ Bíblia</a><h1>Buscar na Bíblia</h1>
+  <form class="bib-search ui" id="bib-form" role="search"><input class="search" id="bib-q" type="search" value="${esc(q)}" placeholder="Palavra ou citação" aria-label="Buscar na Bíblia" autocomplete="off"><button class="btn" type="submit">Buscar</button></form>
+  <p class="muted ui" id="bib-prog" style="margin-top:12px"></p><div id="bib-res"></div>`;
+}
+
+// ---------- Catecismo ----------
+const CIC = [
+  { n: 'Prólogo', t: 'A vida do homem: conhecer e amar a Deus', r: [1, 25] },
+  { n: 'Primeira parte', t: 'A profissão da fé', r: [26, 1065], s: [['Eu creio, nós cremos', 26, 184], ['A profissão da fé cristã (o Credo)', 185, 1065]] },
+  { n: 'Segunda parte', t: 'A celebração do mistério cristão', r: [1066, 1690], s: [['A economia sacramental', 1076, 1209], ['Os sete sacramentos da Igreja', 1210, 1690]] },
+  { n: 'Terceira parte', t: 'A vida em Cristo', r: [1691, 2557], s: [['A vocação do homem: a vida no Espírito', 1699, 2051], ['Os dez mandamentos', 2052, 2557]] },
+  { n: 'Quarta parte', t: 'A oração cristã', r: [2558, 2865], s: [['A oração na vida cristã', 2558, 2758], ['A oração do Senhor: o Pai-Nosso', 2759, 2865]] },
+];
+const CIC_URL = 'https://www.vatican.va/archive/cathechism_po/index_new/prima-pagina-cic_po.html';
+function viewCatecismo() {
+  const d = new Date(); const day = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
+  const per = Math.ceil(2865 / 365); const a = Math.min(2865, (day - 1) * per + 1); const b = Math.min(2865, a + per - 1);
+  const part = CIC.find((p) => a >= p.r[0] && a <= p.r[1]);
+  return `<a class="back" href="#/mais">‹ Mais</a>
+  <h1>Catecismo da Igreja Católica</h1>
+  <p class="lede" style="margin-top:12px">O resumo da fé católica, em 2.865 parágrafos numerados, organizado em quatro partes.</p>
+  <div class="vd" style="margin-top:24px"><p class="kick-ui ui">Catecismo em um ano</p><blockquote>Hoje: parágrafos ${a} a ${b}</blockquote><p class="muted ui" style="font-size:.95rem">${esc(part ? `${part.n}: ${part.t}` : '')}. Cerca de ${per} parágrafos por dia, do 1 ao 2.865 até 31 de dezembro</p><p style="margin-top:12px"><a class="btn" href="${CIC_URL}" target="_blank" rel="noopener">Ler no site do Vaticano</a></p></div>
+  <section class="section"><h2>Estrutura</h2>
+  ${CIC.map((p) => `<details class="min" ${p === part ? 'open' : ''}><summary><h3>${p.n}: ${p.t}<small class="ui muted" style="display:block;font-weight:400">§ ${p.r[0]}–${p.r[1]}</small></h3></summary>${p.s ? `<ul>${p.s.map(([t, x, y]) => `<li>${esc(t)} <span class="ref">§ ${x}–${y}</span></li>`).join('')}</ul>` : ''}</details>`).join('')}
+  </section>
+  <p class="foot">O texto oficial em português está no site do Vaticano e tem direitos autorais da Libreria Editrice Vaticana, por isso o app mostra a estrutura e o plano de leitura e abre o texto lá.</p>`;
+}
+
+// ---------- Leitura orante ----------
+function viewLectio() {
+  setTimeout(async () => {
+    const el = document.getElementById('lectio-ev');
+    try {
+      const d = await fetchLiturgia(new Date());
+      const ev = (d.leituras && d.leituras.evangelho && d.leituras.evangelho[0]) || null;
+      if (!el) return;
+      el.innerHTML = ev ? `<p class="lit-ref ui">${esc(ev.referencia)}</p><div class="lit-text">${paragraphs(ev.texto)}</div>` : '<p class="empty">Sem Evangelho para hoje nesta fonte.</p>';
+    } catch { if (el) el.innerHTML = '<p class="empty">Não foi possível carregar o Evangelho de hoje. Verifique a conexão ou escolha um trecho na Bíblia.</p>'; }
+  }, 0);
+  const steps = [
+    ['Preparação', 'Faça silêncio, faça o sinal da cruz e peça a luz do Espírito Santo.', PRAYERS.espirito.text],
+    ['Leitura (Lectio)', 'O que o texto diz? Leia devagar, duas ou três vezes. Note uma palavra ou frase que chamou sua atenção.', null],
+    ['Meditação (Meditatio)', 'O que o texto me diz? Pergunte: o que Deus quer me mostrar hoje com esta palavra? Onde ela toca a minha vida?', null],
+    ['Oração (Oratio)', 'O que eu digo a Deus? Responda com suas palavras: agradeça, peça perdão, interceda.', null],
+    ['Contemplação (Contemplatio)', 'Fique alguns minutos em silêncio diante de Deus, repetindo a palavra que ficou.', null],
+    ['Compromisso (Actio)', 'Escolha um gesto concreto para hoje que nasça desta palavra.', null],
+  ];
+  return `<a class="back" href="#/oracoes">‹ Orações</a>
+  <h1>Leitura orante</h1>
+  <p class="lede" style="margin-top:12px">A Lectio Divina com o Evangelho do dia, em seis passos.</p>
+  <ol class="steps">${steps.map(([t, d], i) => `<li><div><h3>${t}</h3><p>${d}</p>${i === 0 ? `<div class="prayer-text" style="margin-top:8px">${prayerText(PRAYERS.espirito.text)}</div>` : ''}${i === 1 ? '<div id="lectio-ev" class="lectio-ev"><p class="empty">Carregando o Evangelho de hoje…</p></div>' : ''}</div></li>`).join('')}</ol>`;
+}
+
+// ---------- Palavra e Santo do dia (início) ----------
+function dayWordBlock(r) {
+  setTimeout(async () => {
+    const el = document.getElementById('word-day');
+    if (!el) return;
+    try {
+      const d = await fetchLiturgia(new Date());
+      const ev = d.leituras && d.leituras.evangelho && d.leituras.evangelho[0];
+      if (!ev) throw new Error('sem evangelho');
+      const txt = String(ev.texto).replace(/(^|\s)\d{1,3}(?=\S)/g, '$1').replace(/\s+/g, ' ').trim();
+      const sentences = txt.match(/[^.!?]+[.!?]+/g) || [txt];
+      const pick = sentences.find((s) => s.length > 50 && s.length < 200) || sentences[0];
+      el.innerHTML = `<p class="kick-ui ui">Palavra do dia</p><blockquote>${esc(pick.trim())}</blockquote><a class="ref-link ui" href="#/liturgia">${esc(ev.referencia)}: ler o Evangelho do dia</a>`;
+    } catch {
+      const vd = BIB.dailyRef(); const v = await BIB.verse(vd.id, vd.cap, vd.v).catch(() => null);
+      el.innerHTML = v ? `<p class="kick-ui ui">Versículo do dia</p><blockquote>${esc(v.texto)}</blockquote><a class="ref-link ui" href="#/biblia/${vd.id}/${vd.cap}?v=${vd.v}">${BIB.ABBR[vd.id]} ${vd.cap},${vd.v}</a>` : '';
+    }
+  }, 0);
+  const fx = SANCTORAL_OF(r.date);
+  const saint = r.cel.kind === 'saint' ? `<p class="saint ui"><span class="muted">Santo do dia</span> <b>${esc(r.cel.name)}</b>, ${esc(r.cel.rank.toLowerCase())}</p>` : fx ? `<p class="saint ui"><span class="muted">Santo do dia</span> <b>${esc(fx[0])}</b>, não celebrado na Missa de hoje</p>` : '';
+  return `<section class="word-day" aria-label="Palavra do dia"><div id="word-day" class="vd"><p class="empty">Carregando a Palavra do dia…</p></div>${saint}</section>`;
+}
+
 // ---------- Tema ----------
 const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
 function themePref() { return store.get('theme', 'auto'); }
@@ -827,11 +1003,14 @@ function route() {
     case 'livro': html = viewLivro(parts[1]); break;
     case 'calendario': html = viewCalendario(); break;
     case 'liturgia': html = viewLiturgia(parts[1]); break;
+    case 'biblia': html = viewBiblia(parts, query); break;
+    case 'catecismo': html = viewCatecismo(); nav = 'mais'; break;
     case 'oracoes':
       if (parts[1] === 'terco') html = viewTerco(parts[2]);
       else if (parts[1] === 'rosario') html = viewTerco('rosario');
       else if (parts[1] === 'oficio') html = viewOficio(parts[2]);
       else if (parts[1] === 'horas') html = viewHoras(parts[2]);
+      else if (parts[1] === 'lectio') html = viewLectio();
       else html = viewOracoes();
       break;
     case 'gestos': html = viewGestos(); nav = 'mais'; break;
@@ -856,7 +1035,37 @@ function route() {
 }
 
 // ---------- Interações ----------
+$main.addEventListener('submit', (e) => {
+  if (e.target.id === 'bib-form') { e.preventDefault(); const q = document.getElementById('bib-q').value.trim(); if (q) location.hash = '#/biblia/busca?q=' + encodeURIComponent(q); }
+});
+let vSel = null;
 $main.addEventListener('click', async (e) => {
+  const vv = e.target.closest('.vv');
+  if (vv) {
+    document.querySelectorAll('.vv.sel').forEach((x) => x.classList.remove('sel'));
+    vv.classList.add('sel'); vSel = +vv.dataset.v;
+    const [, , id, cap] = location.hash.split('?')[0].split('/');
+    const bar = document.getElementById('vbar'); bar.hidden = false;
+    document.getElementById('vbar-ref').textContent = `${BIB.ABBR[id]} ${cap},${vSel}`;
+    bar.querySelector('[data-vact="mark"]').textContent = marksGet()[markKey(id, +cap, vSel)] ? 'Desmarcar' : 'Marcar';
+    return;
+  }
+  const va = e.target.closest('[data-vact]');
+  if (va && vSel) {
+    const [, , id, cap] = location.hash.split('?')[0].split('/');
+    const span = document.getElementById('v' + vSel); const texto = span.textContent.replace(/^\d+/, '').trim();
+    const nome = document.getElementById('bib-title').textContent.replace(/\s\d+$/, '');
+    if (va.dataset.vact === 'mark') {
+      const M = marksGet(); const k = markKey(id, +cap, vSel);
+      if (M[k]) { delete M[k]; span.classList.remove('marked'); va.textContent = 'Marcar'; } else { M[k] = { t: Date.now(), nome, texto }; span.classList.add('marked'); va.textContent = 'Desmarcar'; }
+      store.set('marcas', M);
+    } else {
+      const t = `“${texto}” (${BIB.ABBR[id]} ${cap},${vSel})`;
+      try { await navigator.clipboard.writeText(t); va.textContent = 'Copiado'; } catch { va.textContent = 'Não foi possível copiar'; }
+      setTimeout(() => { va.textContent = 'Copiar'; }, 1500);
+    }
+    return;
+  }
   const rm = e.target.closest('[data-rem-master]');
   if (rm) { const r = getRem(); r.on = rm.dataset.remMaster === '1'; setRem(r); document.querySelectorAll('[data-rem-master]').forEach((b) => b.setAttribute('aria-pressed', b === rm)); if (r.on) checkReminders(); return; }
   if (e.target.closest('[data-rem-test]')) { const h = REMINDER_HOURS.find((x) => x.id === 'vesperas'); showReminder({ ...h, time: getRem().hours.vesperas.time }, true); return; }

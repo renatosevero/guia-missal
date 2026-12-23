@@ -393,3 +393,43 @@ details.prayer summary h3 { font-size: 1.1rem; }
 .rem-card p.muted { margin-top: 2px; }
 .rem-btns { display: flex; gap: 12px; margin-top: 16px; }
 .rem-btns .btn { flex: 1; }
+
+/* ---------- Bíblia, Palavra do dia, Catecismo ---------- */
+.word-day { margin: 0 0 24px; }
+.vd { padding: 20px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--paper); }
+.vd blockquote { margin: 8px 0 0; font: 400 1.25rem/1.5 var(--serif); color: var(--ink); text-wrap: pretty; }
+.kick-ui { font-size: .95rem; color: var(--muted); }
+.ref-link { display: inline-block; margin-top: 12px; color: var(--rubric); font-weight: 500; text-decoration: none; }
+.ref-link:hover { text-decoration: underline; }
+.saint { margin-top: 12px; font-size: 1rem; color: var(--ink-2); }
+.saint b { font-weight: 500; color: var(--ink); }
+.bib-search { display: flex; gap: 8px; margin-top: 20px; }
+.bib-search .search { margin-top: 0; flex: 1; min-width: 0; }
+.bib-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 16px; }
+.continue { display: block; padding: 16px; border: 1px solid var(--rule); border-radius: var(--r-md); text-decoration: none; }
+.continue:hover { border-color: var(--ink); }
+.continue small { display: block; font-size: .9rem; }
+.continue b { display: block; font: 500 1.15rem var(--serif); margin-top: 4px; }
+#bib-vd { margin-top: 16px; }
+#bib-vd:empty { display: none; }
+.book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.book-grid a { display: block; padding: 12px; border: 1px solid var(--rule); border-radius: 10px; text-decoration: none; }
+.book-grid a:hover { border-color: var(--ink); }
+.book-grid b { display: block; font-weight: 500; font-size: 1.02rem; }
+.book-grid small { display: block; color: var(--muted); font-size: .85rem; margin-top: 2px; }
+.ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 8px; margin-top: 20px; }
+.ch-grid a { display: grid; place-items: center; height: 48px; border: 1px solid var(--rule); border-radius: 10px; text-decoration: none; font: 500 1.05rem var(--sans); font-variant-numeric: tabular-nums; }
+.ch-grid a:hover { border-color: var(--rubric); color: var(--rubric); }
+.bib-text { margin-top: 20px; }
+.bib-text .vv { border-radius: 4px; cursor: pointer; transition: background-color .15s cubic-bezier(0.22, 1, 0.36, 1); }
+.bib-text .vv.marked { background: var(--rubric-soft); }
+.bib-text .vv.focus { background: color-mix(in srgb, var(--rubric) 12%, transparent); }
+.bib-text .vv.sel { outline: 2px solid var(--rubric); outline-offset: 1px; }
+.vbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 88px); z-index: 35; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; background: var(--paper); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.12); width: max-content; max-width: calc(100vw - 32px); }
+.vbar .btn { min-height: 40px; padding: 0 16px; }
+.vbar #vbar-ref { font-weight: 500; margin-right: 4px; }
+@media (min-width: 900px) { .vbar { bottom: 24px; left: calc(50% + 116px); } }
+.res mark { background: var(--rubric-soft); color: inherit; border-radius: 2px; }
+.lectio-ev { margin-top: 12px; padding: 16px; background: var(--paper-2); border-radius: var(--r-md); }
+
+/* Barra de baixo: Início, Liturgia, Bíblia, Orações, A Missa, Mais */

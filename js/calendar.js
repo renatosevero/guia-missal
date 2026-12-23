@@ -339,3 +339,6 @@ export const OFFICIAL = [
   { name: 'Liturgia Diária — CNBB', url: 'https://www.cnbb.org.br/liturgia-diaria/', what: 'Leituras e orações de cada dia, publicadas pela CNBB.' },
   { name: 'Edições CNBB', url: 'https://edicoescnbb.com.br/', what: 'Onde comprar o Diretório da Liturgia do ano e o Missal Romano.' },
 ];
+
+// Santo do calendário fixo para uma data (Santo do dia)
+export function SANCTORAL_OF(date) { const k = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; return SANCTORAL[k] || null; }
