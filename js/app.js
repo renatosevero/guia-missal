@@ -425,7 +425,7 @@ function dateNav(date, id, path, home) {
   return `
     <nav class="lit-nav ui" aria-label="Escolher o dia">
       <a class="btn ghost lit-arrow" href="${path}/${isoDate(shiftDays(date, -1))}" aria-label="Dia anterior">‹</a>
-      <label class="lit-date"><span class="sr">Data</span><input type="date" id="${id}" data-date-path="${path}" value="${isoDate(date)}"></label>
+      <label class="lit-date"><span class="sr">Data</span><span class="lit-date-txt" aria-hidden="true">${date.getDate()} ${date.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')} ${date.getFullYear()}</span><input type="date" id="${id}" data-date-path="${path}" value="${isoDate(date)}"></label>
       <a class="btn ghost lit-arrow" href="${path}/${isoDate(shiftDays(date, 1))}" aria-label="Dia seguinte">›</a>
       ${today ? '' : `<a class="btn ghost lit-today" href="${home}">Hoje</a>`}
     </nav>`;
@@ -804,7 +804,20 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const el = document.getElementById('reminder'); if (el && !el.hidden) el.hidden = true; } });
 setInterval(checkReminders, 30000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+// O Início abre sempre no dia atual: ao abrir o app e ao voltar a ele em outro dia ou depois de 30 minutos
+const homeToToday = () => { if (/^#\/dia(\/|$)/.test(location.hash)) history.replaceState(null, '', '#/'); };
+let shownDay = isoDate(new Date()), hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const newDay = isoDate(new Date()) !== shownDay;
+  const onDate = /^#\/dia\//.test(location.hash);
+  if (newDay || (onDate && hiddenAt && Date.now() - hiddenAt > 30 * 60000)) {
+    shownDay = isoDate(new Date());
+    homeToToday();
+    if (/^(#\/?|#\/liturgia)?$/.test(location.hash)) { route(); syncThemeUI(); }
+  }
+  checkReminders();
+});
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* sem service worker */ } }
 
 // ---------- Bíblia ----------
@@ -1164,6 +1177,7 @@ $main.addEventListener('touchend', (e) => {
 });
 
 window.addEventListener('hashchange', () => { route(); syncThemeUI(); });
+homeToToday();
 route();
 syncThemeUI();
 checkReminders();

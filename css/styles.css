@@ -214,7 +214,7 @@ ol.steps p { color: var(--ink-2); margin-top: 2px; }
   .table td { display: block; border: 0; padding: 2px 0; width: auto !important; }
 }
 .date-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; font-family: var(--sans); }
-.date-form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: 500 1rem var(--sans); }
+.date-form input { -webkit-appearance: none; appearance: none; box-sizing: border-box; height: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: 500 1rem var(--sans); }
 .day-card { margin-top: 16px; padding: 20px 20px 20px 24px; background: var(--paper-2); border-radius: var(--r-md); }
 .day-card dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 12px 0 0; font-size: 1rem; }
 .day-card dt { font: 500 .9rem var(--sans); color: var(--muted); }
@@ -312,6 +312,14 @@ main { padding-top: 64px; }
   .hero .lit-arrow { width: 44px; }
   .hero .lit-date input { padding: 0 8px; }
 }
+.lit-date-txt { display: none; }
+/* Toque (iPhone, Android): a caixa é do app; o campo do sistema fica invisível por cima e só abre o calendário */
+@media (pointer: coarse) {
+  .lit-date { position: relative; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 148px; height: 48px; overflow: hidden; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink); }
+  .lit-date:focus-within { border-color: var(--ink); }
+  .lit-date-txt { display: block; font: 500 1rem var(--sans); white-space: nowrap; }
+  .lit-date input, .hero .lit-date input { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; }
+}
 .lit .date { font: 500 1rem var(--sans); color: var(--muted); }
 .lit-h1 { margin-top: 8px; }
 .lit-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
@@ -394,7 +402,7 @@ details.prayer summary h3 { font-size: 1.1rem; }
 .rem-check input { width: 22px; height: 22px; accent-color: var(--rubric); flex: none; }
 .rem-check b { display: block; font-size: 1.05rem; }
 .rem-check small { display: block; color: var(--muted); font-size: .9rem; }
-.rem-list input[type="time"] { min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: 600 1rem var(--sans); }
+.rem-list input[type="time"] { -webkit-appearance: none; appearance: none; box-sizing: border-box; height: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper); color: var(--ink); font: 600 1rem var(--sans); }
 .rem-actions { display: grid; gap: 24px; margin-top: 20px; }
 .rem-actions h3 { margin-bottom: 4px; }
 .rem-actions .btn { margin-top: 12px; }
