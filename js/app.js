@@ -69,17 +69,19 @@ function ribbonsBlock(r, opts = {}) {
     </section>`;
 }
 
-function viewHome() {
-  const r = resolveDay();
+function viewHome(dateStr) {
+  const r = resolveDay(parseIso(dateStr) || new Date());
+  const today = isoDate(r.date) === isoDate(new Date());
   return `
   <section class="hero" aria-labelledby="hoje">
-    <div class="ribbon" aria-hidden="true"></div>
+    <div class="ribbon${dateStr ? ' still' : ''}" aria-hidden="true"></div>
+    ${dateNav(r.date, 'home-dt', '#/dia', '#/')}
     <p class="date">${esc(formatDate(r.date))}</p>
     <h1 id="hoje">${esc(r.cel.name)}</h1>
     ${liturgyBlock(r)}
   </section>
   ${dayWordBlock(r)}
-  ${ribbonsBlock(r)}
+  ${ribbonsBlock(r, today ? {} : { id: 'fitas-dia' })}
   <div class="hero-actions">
     <a class="btn" href="#/missa/entrada?acompanhar=1">Acompanhar a Missa passo a passo</a>
     <a class="btn ghost" href="#/calendario">Consultar outra data</a>
@@ -418,19 +420,23 @@ function prayerBlock(label, text, where) {
   return `<section class="lit-sec"><h2>${label}</h2>${where ? `<p class="lit-ref ui">${where}</p>` : ''}<div class="lit-text">${paragraphs(text)}</div></section>`;
 }
 
+function dateNav(date, id, path, home) {
+  const today = isoDate(new Date()) === isoDate(date);
+  return `
+    <nav class="lit-nav ui" aria-label="Escolher o dia">
+      <a class="btn ghost lit-arrow" href="${path}/${isoDate(shiftDays(date, -1))}" aria-label="Dia anterior">‹</a>
+      <label class="lit-date"><span class="sr">Data</span><input type="date" id="${id}" data-date-path="${path}" value="${isoDate(date)}"></label>
+      <a class="btn ghost lit-arrow" href="${path}/${isoDate(shiftDays(date, 1))}" aria-label="Dia seguinte">›</a>
+      ${today ? '' : `<a class="btn ghost lit-today" href="${home}">Hoje</a>`}
+    </nav>`;
+}
 function viewLiturgia(dateStr) {
   const date = parseIso(dateStr) || new Date();
-  const today = isoDate(new Date()) === isoDate(date);
   const size = store.get('litSize', 1);
   setTimeout(() => loadLiturgia(date), 0);
   return `
   <div class="lit" style="--lit-scale:${size}">
-    <nav class="lit-nav ui" aria-label="Escolher o dia">
-      <a class="btn ghost lit-arrow" href="#/liturgia/${isoDate(shiftDays(date, -1))}" aria-label="Dia anterior">‹</a>
-      <label class="lit-date"><span class="sr">Data</span><input type="date" id="lit-dt" value="${isoDate(date)}"></label>
-      <a class="btn ghost lit-arrow" href="#/liturgia/${isoDate(shiftDays(date, 1))}" aria-label="Dia seguinte">›</a>
-      ${today ? '' : '<a class="btn ghost" href="#/liturgia">Hoje</a>'}
-    </nav>
+    ${dateNav(date, 'lit-dt', '#/liturgia', '#/liturgia')}
     <p class="date">${esc(formatDate(date))}</p>
     <div id="lit-body" aria-live="polite"><p class="empty">Carregando a liturgia do dia…</p></div>
   </div>`;
@@ -955,20 +961,20 @@ function dayWordBlock(r) {
     const el = document.getElementById('word-day');
     if (!el) return;
     try {
-      const d = await fetchLiturgia(new Date());
+      const d = await fetchLiturgia(r.date);
       const ev = d.leituras && d.leituras.evangelho && d.leituras.evangelho[0];
       if (!ev) throw new Error('sem evangelho');
       const txt = String(ev.texto).replace(/(^|\s)\d{1,3}(?=\S)/g, '$1').replace(/\s+/g, ' ').trim();
       const sentences = txt.match(/[^.!?]+[.!?]+/g) || [txt];
       const pick = sentences.find((s) => s.length > 50 && s.length < 200) || sentences[0];
-      el.innerHTML = `<p class="kick-ui ui">Palavra do dia</p><blockquote>${esc(pick.trim())}</blockquote><a class="ref-link ui" href="#/liturgia">${esc(ev.referencia)}: ler o Evangelho do dia</a>`;
+      el.innerHTML = `<p class="kick-ui ui">Palavra do dia</p><blockquote>${esc(pick.trim())}</blockquote><a class="ref-link ui" href="#/liturgia/${isoDate(r.date)}">${esc(ev.referencia)}: ler o Evangelho do dia</a>`;
     } catch {
-      const vd = BIB.dailyRef(); const v = await BIB.verse(vd.id, vd.cap, vd.v).catch(() => null);
+      const vd = BIB.dailyRef(r.date); const v = await BIB.verse(vd.id, vd.cap, vd.v).catch(() => null);
       el.innerHTML = v ? `<p class="kick-ui ui">Versículo do dia</p><blockquote>${esc(v.texto)}</blockquote><a class="ref-link ui" href="#/biblia/${vd.id}/${vd.cap}?v=${vd.v}">${BIB.ABBR[vd.id]} ${vd.cap},${vd.v}</a>` : '';
     }
   }, 0);
   const fx = SANCTORAL_OF(r.date);
-  const saint = r.cel.kind === 'saint' ? `<p class="saint ui"><span class="muted">Santo do dia</span> <b>${esc(r.cel.name)}</b>, ${esc(r.cel.rank.toLowerCase())}</p>` : fx ? `<p class="saint ui"><span class="muted">Santo do dia</span> <b>${esc(fx[0])}</b>, não celebrado na Missa de hoje</p>` : '';
+  const saint = r.cel.kind === 'saint' ? `<p class="saint ui"><span class="muted">Santo do dia</span> <b>${esc(r.cel.name)}</b>, ${esc(r.cel.rank.toLowerCase())}</p>` : fx ? `<p class="saint ui"><span class="muted">Santo do dia</span> <b>${esc(fx[0])}</b>, não celebrado na Missa deste dia</p>` : '';
   return `<section class="word-day" aria-label="Palavra do dia"><div id="word-day" class="vd"><p class="empty">Carregando a Palavra do dia…</p></div>${saint}</section>`;
 }
 
@@ -999,6 +1005,7 @@ function route() {
   let html, nav = parts[0] || 'inicio';
   switch (parts[0]) {
     case undefined: html = viewHome(); break;
+    case 'dia': html = viewHome(parts[1]); nav = 'inicio'; break;
     case 'missa': html = parts[1] ? viewStep(parts[1], follow) : viewMissa(); break;
     case 'livro': html = viewLivro(parts[1]); break;
     case 'calendario': html = viewCalendario(); break;
@@ -1122,7 +1129,8 @@ $main.addEventListener('change', (e) => {
   if (on || tm) { const r = getRem(); if (on) r.hours[on].on = e.target.checked; if (tm && e.target.value) r.hours[tm].time = e.target.value; setRem(r); }
 });
 $main.addEventListener('input', (e) => {
-  if (e.target.id === 'lit-dt' && e.target.value) { location.hash = '#/liturgia/' + e.target.value; return; }
+  // ignora anos incompletos enquanto a pessoa digita a data no teclado
+  if (e.target.dataset.datePath) { if (/^20\d\d-/.test(e.target.value)) location.hash = e.target.dataset.datePath + '/' + e.target.value; return; }
   if (e.target.dataset.page) { const k = e.target.dataset.page, v = e.target.value.replace(/\D/g, ''); e.target.value = v; store.set('pg.' + k, v); document.querySelectorAll(`[data-page="${CSS.escape(k)}"]`).forEach((x) => { if (x !== e.target) x.value = v; }); return; }
   if (e.target.id === 'gq') document.getElementById('gl').innerHTML = glossList(e.target.value.trim());
   if (e.target.id === 'dt' && e.target.value) {

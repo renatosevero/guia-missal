@@ -295,8 +295,23 @@ main { padding-top: 64px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .lit { --lit-scale: 1; }
 .lit-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.hero .lit-nav { margin-bottom: 20px; }
 .lit-arrow { width: 48px; padding: 0; font-size: 1.4rem; }
 .lit-date input { min-height: 48px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink); font: 500 1rem var(--sans); }
+.ribbon.still { animation: none; }
+/* Início no celular: setas e data numa linha só; "Hoje" fica acima, sem empurrar a tela */
+@media (max-width: 480px) {
+  .hero .lit-nav { flex-wrap: nowrap; }
+  .hero .lit-date { flex: 0 1 148px; min-width: 0; }
+  .hero .lit-date input { width: 100%; min-width: 0; }
+  .hero .lit-arrow { flex: none; }
+  .hero .lit-today { position: absolute; top: -52px; left: 64px; min-height: 44px; padding: 0 16px; }
+}
+@media (max-width: 359px) {
+  .hero .lit-nav { gap: 4px; }
+  .hero .lit-arrow { width: 44px; }
+  .hero .lit-date input { padding: 0 8px; }
+}
 .lit .date { font: 500 1rem var(--sans); color: var(--muted); }
 .lit-h1 { margin-top: 8px; }
 .lit-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
