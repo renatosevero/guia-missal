@@ -449,6 +449,7 @@ details.prayer summary h3 { font-size: 1.1rem; }
 .bib-text .vv.focus { background: color-mix(in srgb, var(--rubric) 12%, transparent); }
 .bib-text .vv.sel { outline: 2px solid var(--rubric); outline-offset: 1px; }
 .vbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 88px); z-index: 35; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; background: var(--paper); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.12); width: max-content; max-width: calc(100vw - 32px); }
+.vbar[hidden] { display: none; }
 .vbar .btn { min-height: 40px; padding: 0 16px; }
 .vbar #vbar-ref { font-weight: 500; margin-right: 4px; }
 @media (min-width: 900px) { .vbar { bottom: 24px; left: calc(50% + 116px); } }
@@ -456,3 +457,16 @@ details.prayer summary h3 { font-size: 1.1rem; }
 .lectio-ev { margin-top: 12px; padding: 16px; background: var(--paper-2); border-radius: var(--r-md); }
 
 /* Barra de baixo: Início, Liturgia, Bíblia, Orações, A Missa, Mais */
+
+/* Novidades (aparece uma vez) */
+.news { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); color: var(--ink); overflow: auto; overscroll-behavior: contain; animation: rem-in .3s cubic-bezier(0.22, 1, 0.36, 1); }
+.news::backdrop { background: rgb(20 18 16 / .55); }
+.news-in { position: relative; padding: 24px 24px 24px 64px; }
+.news-in::before { content: ""; position: absolute; top: 0; left: 24px; width: 20px; height: 72px; background: var(--rubric); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 84%, 0 100%); }
+.news h2 { text-wrap: balance; }
+.news h2:focus { outline: none; }
+.news ul { list-style: none; margin: 20px 0 24px; padding: 0; display: grid; gap: 16px; }
+.news li p { color: var(--muted); font: 400 1rem/1.4 var(--sans); margin-top: 4px; text-wrap: pretty; }
+.news .btn { width: 100%; }
+html:has(.news[open]) { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .news { animation: none; } }

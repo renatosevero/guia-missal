@@ -820,6 +820,58 @@ document.addEventListener('visibilitychange', () => {
 });
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* sem service worker */ } }
 
+// ---------- Novidades: aparece uma única vez em cada aparelho ----------
+// Para anunciar outra atualização no futuro, troque o id e a lista.
+const NEWS = {
+  id: '2026-12',
+  items: [
+    ['Próximas Missas', 'No Início, use as setas ou toque na data para ver outro dia.'],
+    ['Bíblia completa', 'Com busca e versículos marcados.'],
+    ['Palavra e Santo do dia', 'Logo abaixo da celebração, no Início.'],
+    ['Mais orações', 'Novas orações e a Leitura orante, em Orações.'],
+    ['Catecismo em um ano', 'Um plano de leitura diária, em Mais.'],
+  ],
+};
+// O iPhone demora alguns segundos para salvar o localStorage; se o app for fechado antes, a marca se perde.
+// Por isso ela vai também para o IndexedDB, que salva na hora.
+function newsDb(mode, fn) {
+  return new Promise((ok) => {
+    try {
+      const o = indexedDB.open('missal-avisos', 1);
+      o.onupgradeneeded = () => o.result.createObjectStore('vistos');
+      o.onerror = () => ok(undefined);
+      o.onsuccess = () => {
+        const t = o.result.transaction('vistos', mode, { durability: 'strict' });
+        const q = fn(t.objectStore('vistos'));
+        t.oncomplete = () => { o.result.close(); ok(q.result); };
+        t.onerror = t.onabort = () => ok(undefined);
+      };
+    } catch { ok(undefined); }
+  });
+}
+async function showNews() {
+  if (store.get('novidades', '') === NEWS.id) return;
+  if (await newsDb('readonly', (v) => v.get('novidades')) === NEWS.id) { store.set('novidades', NEWS.id); return; }
+  const d = document.createElement('dialog');
+  if (!d.showModal) return;
+  d.className = 'news';
+  d.setAttribute('aria-labelledby', 'news-title');
+  d.innerHTML = `
+    <div class="news-in">
+      <h2 id="news-title" tabindex="-1" autofocus>Novidades no Guia do Missal</h2>
+      <ul>${NEWS.items.map(([t, x]) => `<li><h3>${esc(t)}</h3><p>${esc(x)}</p></li>`).join('')}</ul>
+      <form method="dialog"><button class="btn">Entendi</button></form>
+    </div>`;
+  // gestos e teclas da janela não passam as páginas que estão atrás
+  ['keydown', 'touchstart', 'touchend'].forEach((t) => d.addEventListener(t, (e) => e.stopPropagation(), { passive: true }));
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  d.addEventListener('close', () => d.remove());
+  document.body.appendChild(d);
+  d.showModal();
+  store.set('novidades', NEWS.id);
+  newsDb('readwrite', (v) => v.put(NEWS.id, 'novidades'));
+}
+
 // ---------- Bíblia ----------
 const marksGet = () => store.get('marcas', {});
 const markKey = (id, c, v) => `${id} ${c} ${v}`;
@@ -1181,3 +1233,4 @@ homeToToday();
 route();
 syncThemeUI();
 checkReminders();
+showNews();
